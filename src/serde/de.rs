@@ -33,6 +33,16 @@ impl<'de> Deserialize<'de> for AttrId {
                 AttrId::try_from(c).map_err(E::custom)
             }
 
+            // formats that widen small integers (e.g. self-describing or
+            // loosely-typed formats) call this instead of `visit_u8`
+            fn visit_u64<E>(self, c: u64) -> Result<Self::Value, E>
+            where
+                E: Error,
+            {
+                let c = u8::try_from(c).map_err(E::custom)?;
+                self.visit_u8(c)
+            }
+
             // serde's default `visit_borrowed_str` and `visit_string`
             // forward here
             fn visit_str<E>(self, s: &str) -> Result<Self::Value, E>
@@ -43,7 +53,11 @@ impl<'de> Deserialize<'de> for AttrId {
             }
         }
 
-        deserializer.deserialize_any(AttrVisitor)
+        if deserializer.is_human_readable() {
+            deserializer.deserialize_str(AttrVisitor)
+        } else {
+            deserializer.deserialize_u8(AttrVisitor)
+        }
     }
 }
 
