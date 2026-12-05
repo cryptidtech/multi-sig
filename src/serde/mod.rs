@@ -472,10 +472,62 @@ mod tests {
     #[test]
     fn test_attrid_deserialize_errors() {
         use crate::AttrId;
-        use serde_test::assert_de_tokens_error;
+        use serde_test::{Compact, Readable, assert_de_tokens_error};
         let name_err = AttrId::try_from("bogus").err().unwrap().to_string();
-        assert_de_tokens_error::<AttrId>(&[Token::String("bogus")], &name_err);
+        assert_de_tokens_error::<Readable<AttrId>>(&[Token::String("bogus")], &name_err);
         let code_err = AttrId::try_from(255u8).err().unwrap().to_string();
-        assert_de_tokens_error::<AttrId>(&[Token::U8(255)], &code_err);
+        assert_de_tokens_error::<Compact<AttrId>>(&[Token::U8(255)], &code_err);
+    }
+
+    /// `AttrId` deserializes from a non-self-describing binary format
+    /// that rejects `deserialize_any` (as `postcard` does, returning its
+    /// own `Error::WontImplement`) but supports `deserialize_u8`. This
+    /// models the regression: before the dispatch fix, `AttrId`'s
+    /// `Deserialize` impl always called `deserialize_any`, which such
+    /// formats cannot serve, so decoding `AttrId` through postcard failed
+    /// outright even though its own `Serialize` impl already branched on
+    /// `is_human_readable()` to emit a plain `u8` for them.
+    #[test]
+    fn test_attrid_deserialize_non_self_describing_format() {
+        use crate::AttrId;
+        use serde::{
+            Deserialize,
+            de::{Deserializer, Error as _, Visitor},
+        };
+
+        struct NonSelfDescribingU8(u8);
+
+        impl<'de> Deserializer<'de> for NonSelfDescribingU8 {
+            type Error = serde::de::value::Error;
+
+            fn deserialize_any<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
+            where
+                V: Visitor<'de>,
+            {
+                Err(Self::Error::custom(
+                    "this format does not support Deserializer::deserialize_any",
+                ))
+            }
+
+            fn deserialize_u8<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+            where
+                V: Visitor<'de>,
+            {
+                visitor.visit_u8(self.0)
+            }
+
+            fn is_human_readable(&self) -> bool {
+                false
+            }
+
+            serde::forward_to_deserialize_any! {
+                bool i8 i16 i32 i64 i128 u16 u32 u64 u128 f32 f64 char str
+                string bytes byte_buf option unit unit_struct newtype_struct
+                seq tuple tuple_struct map struct enum identifier ignored_any
+            }
+        }
+
+        let id = AttrId::deserialize(NonSelfDescribingU8(AttrId::Depth.code())).unwrap();
+        assert!(id == AttrId::Depth);
     }
 }

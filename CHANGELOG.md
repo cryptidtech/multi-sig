@@ -7,6 +7,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- `AttrId`'s `Deserialize` impl always called `deserialize_any`, which non-self-describing formats such as `postcard` reject. It now branches on `is_human_readable()` the same way its `Serialize` impl already did, calling `deserialize_str` for human-readable formats and `deserialize_u8` otherwise, and its visitor gained a `visit_u64` that narrows to `u8` for formats that widen small integers.
+
 ### CI
 
 - Added a macOS build job covering aarch64-apple-darwin and x86_64-apple-darwin on the self-hosted macOS runner pool.
