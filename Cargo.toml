@@ -49,7 +49,7 @@ serde_cbor_2 = "0.13.0"
 sha2 = { version = "0.11", optional = true }
 sha3 = { version = "0.12", optional = true }
 shake = { version = "0.1", optional = true }
-ssh-encoding = "0.3"
+ssh-encoding = "0.4"
 ssh-key = { version = "0.7.0-rc.11", default-features = false, features = ["alloc"] }
 thiserror = { version = "2.0" }
 unsigned-varint = { version = "0.8", features = ["std"] }
