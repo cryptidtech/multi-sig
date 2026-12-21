@@ -2,7 +2,7 @@
 //! The serde `Serialize` impls of the multisig types
 //!
 //! Binary formats carry the bytes of the one wire form that the build
-//! enables: a [`Multisig`](crate::Multisig) carries the outer wire of the
+//! enables: a [`Multisig`] carries the outer wire of the
 //! build, and a payload value the sigil, size, and body bytes of its
 //! multiformats payload form, or the sealed message of its schema. The
 //! human-readable forms carry the name-readable struct of the type.

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Builder-pattern construction of the read-only [`Multisig`] view types.
 //!
-//! [`ViewBuilder`] replaces direct trait-method view access with a fluent
+//! [`ViewBuilder`](crate::views::builder::ViewBuilder) replaces direct
+//! trait-method view access with a fluent
 //! shape. It serves two purposes:
 //!
 //! 1. Standard codecs reach their built-in views through the crate's
@@ -54,7 +55,7 @@
 //! # Dispatch order
 //!
 //! `build` consults the built-in codec dispatch first. Only when it reports
-//! [`AttributesError::UnsupportedCodec`]
+//! [`AttributesError::UnsupportedCodec`](crate::error::AttributesError::UnsupportedCodec)
 //! for the codec carried by the `Multisig` is a registered local factory
 //! consulted. A factory registered for any other codec is ignored and the
 //! original error propagates. A built-in view is therefore never overridden
@@ -90,7 +91,8 @@
 //!
 //! A custom scheme is a signature scheme this crate does not standardize
 //! yet, identified by a codec outside [`SIG_CODECS`](crate::SIG_CODECS).
-//! Build its [`Multisig`] with the existing public [`Builder`](crate::Builder)
+//! Build its [`Multisig`] with the existing public
+//! [`Builder`](crate::Builder)
 //! API alone: [`Builder::new`](crate::Builder::new) accepts any
 //! `multi_codec::Codec`, and
 //! [`Builder::with_signature_bytes`](crate::Builder::with_signature_bytes),
@@ -117,7 +119,7 @@
 //! varuint. This mirrors the multi-key convention of branching on the
 //! algorithm name for custom protocol keys that share `Codec::Identity`.
 //! The factory reads the attribute from the public
-//! [`Multisig::attributes`](crate::Multisig::attributes) field. An unset
+//! [`Multisig::attributes`] field. An unset
 //! `Scheme` attribute yields `None` inside the factory; the factory then
 //! chooses its own default or returns an error.
 //!
@@ -288,11 +290,11 @@ impl ViewKind for DisclosureKind {
 /// `AttributesError::UnsupportedCodec` fallthrough only), error last.
 ///
 /// For a custom signature scheme (a codec outside
-/// [`SIG_CODECS`](crate::SIG_CODECS)), construct the [`Multisig`] with the
-/// existing public [`Builder`](crate::Builder) setters and build its views
+/// `SIG_CODECS`), construct the `Multisig` with the
+/// existing public `Builder` setters and build its views
 /// with `with_local_codec` factories on fallthrough. Schemes that share a
 /// codec slot disambiguate by branching on the
-/// [`AttrId::Scheme`](crate::AttrId::Scheme) attribute inside the factory.
+/// `AttrId::Scheme` attribute inside the factory.
 /// See the module documentation for the convention.
 pub struct ViewBuilder<'ms, K: ViewKind> {
     ms: &'ms Multisig,

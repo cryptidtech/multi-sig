@@ -75,8 +75,8 @@ pub enum Error {
     /// The bytes of a payload value do not carry one of its two payload
     /// forms, or a form field does not decode
     ///
-    /// Returned by the payload attribute wrapper of
-    /// [`crate::Multisig::try_decode_from`] and by the AEAD plaintext
+    /// Returned by the payload attribute wrapper on the wire of
+    /// [`Multisig`](crate::Multisig) and by the AEAD plaintext
     /// decoder when a payload attribute holds neither the multiformats
     /// payload form (sigil, size, body) nor the sealed VBARE form
     /// (schema version, body), or when the body itself does not decode.

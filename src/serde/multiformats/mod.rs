@@ -28,7 +28,7 @@ pub(crate) fn to_wire(value: &Multisig) -> Vec<u8> {
 ///
 /// # Errors
 ///
-/// Returns the errors of [`TryDecodeFrom`](multi_trait::TryDecodeFrom): a
+/// Returns the errors of [`TryDecodeFrom`]: a
 /// missing or foreign sigil, an attribute that does not decode, a payload
 /// attribute that carries neither of its two wrapper forms, and the size
 /// caps of the crate.
