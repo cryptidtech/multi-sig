@@ -7,9 +7,32 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-21
+
+### Added
+
+- The sealed VBARE wire form behind the `vbare` feature. `seal` writes the schema version as a little-endian `u16` and then the BARE body of the value, exactly as the `vbare` crate and multi-util 3.0.0 carry it. `Multisig`, `ThresholdMetadata`, `ThresholdMetaCipher`, and `ThresholdDisclosure` all carry `seal` and `open`: `[0x01, 0x00]` is the schema-version header of the `v1.bare` schema of every value. Sealed pins: `Multisig::null()` seals as `01 00 00 00 00`, the empty-message sig-data `Multisig` as `01 00 ed a1 03 00 01 00 40` plus the 64 zero bytes, `ThresholdMetadata::new(2, 3)` as `01 00 01 02 01 03`, and `ThresholdDisclosure::Partial` as `01 00 01`. `open` rejects a truncated input, a zero or unknown version, trailing bytes behind the body, a body above the domain ranges of the crate, and an unknown signature codec.
+- The `serde::vbare` module behind `vbare`: the `SCHEMA_VERSION` constant, the `MultisigVersioned`, `ThresholdMetadataVersioned`, `ThresholdMetaCipherVersioned`, `ThresholdDisclosureVersioned`, and `ThresholdDataVersioned` versioned envelopes, the public schema re-exports `multisig_v1`, `threshold_metadata_v1`, `threshold_meta_cipher_v1`, `threshold_disclosure_v1`, and `threshold_data_v1`, and the BARE schema sources under `schemas/vbare/`.
+- With `serde` and `vbare`, binary formats carry the sealed message of the value, and human-readable formats carry the same name-readable struct as the multiformats build: the struct pins are the same in both wire forms.
+- With `multiformats` (default), binary formats carry the multiformats wire of the value. A payload attribute carries the multiformats payload form of its sigil on the wire: the sigil varuint, the size of the body, and the body. The wire keeps every attribute of the pre-4.0 releases on values without payload attributes.
+- The decoders accept both payload forms of a payload attribute in every build: a payload attribute on the wire carries either the sigil form or the sealed form, and `Multisig::try_from` and `Multisig::open` strip either form and keep the bare body in memory. The AEAD reader of the encrypted threshold metadata accepts both forms of a plaintext too.
+- The `serde_multiformats_binary`, `serde_multiformats_readable`, `serde_vbare`, `vbare_tests`, and `cross_form_tests` integration test targets, which carry the pins and the edge cases of the two forms. The cross-form tests run in a build with `multiformats` and `vbare` and without `serde`: they pin both wire forms of one value and the payload form of every payload attribute behind either encoder.
+
+### Changed
+
+- BREAKING. The crate requires exactly one wire form behind `serde`: `serde` with neither or both of `multiformats` and `vbare` is a compile error. A default build carries `std`, `serde`, and `multiformats`, so the default wire bytes keep the multiformats form. To use serde over the sealed VBARE form: `default-features = false, features = ["std", "serde", "vbare"]`.
+- BREAKING. The binary serde bytes of `ThresholdMetadata`, `ThresholdMetaCipher`, and `ThresholdDisclosure` changed from the bare body of the value to the payload form of the build: `ThresholdMetadata::new(2, 3)` carries `b0 80 c1 06 04 01 02 01 03` in the multiformats build (the sigil varuint of `0xd04030`, the size of the body, then the body) and `01 00 01 02 01 03` in the vbare build. The bare body bytes behind the sealed form of a value stay its compact body.
+- BREAKING. The binary serde bytes of a `Multisig` that carries payload attributes changed: every payload attribute on the wire carries the payload form of the build around its body, for example the attribute `[0xd04031]` (the `ThresholdMetaCipher` sigil varuint) around the body `e7 a1 03 03 01 02 03` of the cipher `[Codec::Es256K, [1, 2, 3]]`. The sig-data, scheme, threshold, limit, share-identifier, and payload-encoding attributes carry no payload form and keep their bytes.
+- BREAKING. In a build with `vbare` and without `multiformats`, the AEAD plaintext of `encrypt_threshold_meta` wraps the metadata schema body with the sealed header instead of the metadata sigil form. The AEAD reader accepts both forms, so the plaintext of every prior release reads.
+- The readable serde pins of `Multisig` and of the payload values, the compact serde pins of a `Multisig` without payload attributes (the null, Ed25519, secp256k1, BLS, and BLS share values), the `AttrId` token tests, and the JSON round trips carry verbatim from the 3.x releases. The binary pins of the payload values and of a `Multisig` with payload attributes are the regenerated forms above.
+
+### Fixed
+
+- The build broke under a fresh dependency resolution once `ssh-key 0.7.1` released: it pairs with `ssh-encoding 0.4` while the crate required `ssh-encoding 0.3`, so the label error type of `SshError::SigLabel` was the `ssh-encoding 0.3` type while the label error the `ssh_key::AlgorithmName` constructors return was the `ssh-encoding 0.4` type. The `ssh-encoding` requirement rises to `0.4` so one label error type exists in every dependency resolution.
+
 ### CI
 
-- Added a macOS build job covering aarch64-apple-darwin and x86_64-apple-darwin on the self-hosted macOS runner pool.
+- The crate no longer builds with `--all-features`. The MSRV check, lint, build, and test steps run once per valid feature set: the multiformats build (the default), the vbare build, and both forms without serde. The macOS build job covers aarch64-apple-darwin and x86_64-apple-darwin on the self-hosted macOS runner pool.
 
 ## [2.0.0] - 2026-10-14
 
