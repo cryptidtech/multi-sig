@@ -153,9 +153,9 @@ impl<'de> Deserialize<'de> for Multisig {
             deserializer.deserialize_struct(crate::ms::SIGIL.as_str(), FIELDS, MultisigVisitor)
         } else {
             // `deserialize_byte_buf` with a visitor that accepts both borrowed
-            // and owned bytes works with `serde_test` (BorrowedBytes),
-            // `serde_cbor_2` (borrowed), and reader-based decoders (owned).
-            // Both paths decode straight from the input bytes.
+            // and owned bytes works with `serde_test` (BorrowedBytes) and
+            // reader-based decoders (owned) alike, such as `ciborium` and
+            // `postcard`. Both paths decode straight from the input bytes.
             struct ByteBufVisitor;
 
             impl Visitor<'_> for ByteBufVisitor {
