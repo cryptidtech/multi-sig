@@ -10,7 +10,12 @@
 //! On a `Multisig` the payload attributes stay sealed inside the sealed
 //! message: the body of the `multisig` schema holds the attribute values,
 //! and a payload body carries the schema version header and the body of its
-//! own schema. In the one-form build (`vbare` without `multiformats`) the
+//! own schema. The share collection of the `ThresholdData` attribute is the
+//! exception: its attribute body rides the unpacked form of the
+//! multiformats form inside the sealed message, and the sealed message of
+//! the share map is the standalone [`seal`](VbareValue::seal) and
+//! [`open`](VbareValue::open) of the value. In the one-form build (`vbare`
+//! without `multiformats`) the
 //! outer wire of [`crate::Multisig::try_decode_from`] and of the AEAD
 //! plaintext carries the same sealed bytes, so one sealed message matches
 //! the attribute of the outer form.
@@ -47,6 +52,8 @@ use ::vbare::{Bytes, DecodeError, Wire};
 use anyhow::anyhow;
 use multi_util::serde::vbare::VbareValue;
 
+#[cfg(feature = "bls12-381")]
+use crate::views::bls12381::ThresholdData;
 use crate::{Multisig, ThresholdDisclosure, ThresholdMetaCipher, ThresholdMetadata};
 
 pub use multi_util::serde::vbare::WireError;
@@ -92,7 +99,7 @@ pub use generated::threshold_meta_cipher_v1;
 pub use generated::threshold_disclosure_v1;
 
 /// The generated schema module of the `threshold_data` folder: the BLS
-/// signature share list
+/// signature share map
 pub use generated::threshold_data_v1;
 
 /// The schema version of the sealed form: the `v1.bare` schema of every
@@ -108,6 +115,8 @@ pub(crate) mod wire_body {
 
     use super::generated;
     use crate::Multisig;
+    #[cfg(feature = "bls12-381")]
+    use crate::views::bls12381::ThresholdData;
 
     /// The [`generated::multisig_v1::Multisig`] of the domain value
     pub(crate) fn multisig(value: &Multisig) -> generated::multisig_v1::Multisig {
@@ -147,14 +156,49 @@ pub(crate) mod wire_body {
             nonce: Bytes::copy_from_slice(&value.nonce),
         }
     }
+
+    /// The [`generated::threshold_data_v1::ThresholdData`] of the domain
+    /// value: one entry of the share map per share, in the key order of
+    /// the domain map
+    ///
+    /// The entry carries the share identifier as the key and the share
+    /// payload bytes as the value, so the key and value concatenated are
+    /// the share entry of the attribute body in the multiformats form:
+    /// the share map of the schema carries the shares of the attribute
+    /// body byte for byte, and the map framing adds the length prefixes of
+    /// the two `data` fields around them.
+    #[cfg(feature = "bls12-381")]
+    pub(crate) fn threshold_data(
+        value: &ThresholdData,
+    ) -> generated::threshold_data_v1::ThresholdData {
+        let shares = value
+            .0
+            .values()
+            .map(|share| {
+                // the identifier of the share is the 32-byte big-endian
+                // prefix of the share entry, the share payload bytes the
+                // rest of it
+                let mut entry: Vec<u8> = share.clone().into();
+                let value = entry.split_off(32);
+                generated::threshold_data_v1::ShareEntry {
+                    key: Bytes::copy_from_slice(&entry),
+                    value: Bytes::from(value),
+                }
+            })
+            .collect();
+        generated::threshold_data_v1::ThresholdData { shares }
+    }
 }
 
 /// The domain value of one generated body, in the error shape of the
 /// sealed envelope
 pub(crate) mod domain_body {
     use super::{WireError, generated, rejection};
+    #[cfg(feature = "bls12-381")]
+    use crate::views::bls12381::ThresholdData;
     use crate::{AttrId, Multisig, ThresholdDisclosure};
     use multi_codec::Codec;
+    use multi_trait::TryDecodeFrom;
 
     /// The `Multisig` of one generated body
     ///
@@ -216,6 +260,53 @@ pub(crate) mod domain_body {
             cipher_codec: body.cipher_codec,
             nonce: body.nonce.to_vec(),
         }
+    }
+
+    /// The [`crate::views::bls12381::ThresholdData`] of one generated body
+    ///
+    /// The attribute body of the crate carries the shares as the unpacked
+    /// entries of the multiformats form, so the share map reads back
+    /// through it: one body entry per map entry, the identifier and the
+    /// share payload bytes the key and value carry, then the checks of the
+    /// attribute decoder. The key of every entry is the identifier of its
+    /// share by the framing, so the map carries one share per key of the
+    /// domain map.
+    ///
+    /// # Errors
+    ///
+    /// Returns a rejection when a share map key is not a 32-byte
+    /// identifier, and every rejection of the attribute body: a threshold
+    /// or limit value above the participant cap, a share scheme the crate
+    /// does not know, a share identifier that is not a valid scalar, and a
+    /// truncated share entry.
+    #[cfg(feature = "bls12-381")]
+    pub(crate) fn threshold_data(
+        body: &generated::threshold_data_v1::ThresholdData,
+    ) -> Result<ThresholdData, WireError> {
+        for entry in &body.shares {
+            if entry.key.len() != 32 {
+                return Err(rejection(&format!(
+                    "a share map key of {} bytes is not a 32-byte identifier",
+                    entry.key.len()
+                )));
+            }
+        }
+
+        // the attribute body, rebuilt from the share map: the entries of
+        // the body in the order of the map
+        let mut flat = Vec::with_capacity(1 + body.shares.len() * 64);
+        let count: Vec<u8> = multi_util::Varuint(body.shares.len()).into();
+        flat.extend_from_slice(&count);
+        for entry in &body.shares {
+            flat.extend_from_slice(&entry.key);
+            flat.extend_from_slice(&entry.value);
+        }
+        let (data, rest) =
+            ThresholdData::try_decode_from(&flat).map_err(|e| rejection(&e.to_string()))?;
+        if !rest.is_empty() {
+            return Err(rejection("trailing bytes behind the share entries"));
+        }
+        Ok(data)
     }
 
     /// The disclosure mode of one generated code
@@ -350,5 +441,37 @@ impl VbareValue for ThresholdDisclosure {
     fn open(bytes: &[u8]) -> Result<Self, WireError> {
         let code = ThresholdDisclosureVersioned::decode(Bytes::copy_from_slice(bytes))?;
         domain_body::threshold_disclosure(code)
+    }
+}
+
+/// The sealed VBARE form of the BLS threshold share collection
+///
+/// The sealed message of the share map of the `v1.bare` schema: the schema
+/// version header, then one map entry per share, the identifier of the
+/// share as the key and the share payload bytes as the value. The key and
+/// value of one entry concatenated are the share entry of the attribute
+/// body the multiformats form carries, so the share map carries the
+/// shares of the attribute body byte for byte. The attribute body itself
+/// rides the unpacked form inside every outer wire form.
+#[cfg(feature = "bls12-381")]
+impl VbareValue for ThresholdData {
+    fn seal(&self) -> Vec<u8> {
+        let value = wire_body::threshold_data(self);
+        let mut sealed = Vec::with_capacity(ThresholdDataVersioned::sealed_len(&value));
+        sealed.extend_from_slice(&SCHEMA_VERSION.to_le_bytes());
+        <threshold_data_v1::ThresholdDataWire as Wire>::encode(&value, &mut sealed);
+        sealed
+    }
+
+    /// Opens the sealed VBARE bytes of a threshold share collection
+    ///
+    /// # Errors
+    ///
+    /// Returns every rejection of the sealed framing, a share map key that
+    /// is not a 32-byte identifier, and the attribute-body rejections of
+    /// [`domain_body::threshold_data`].
+    fn open(bytes: &[u8]) -> Result<Self, WireError> {
+        let body = ThresholdDataVersioned::decode(Bytes::copy_from_slice(bytes))?;
+        domain_body::threshold_data(&body)
     }
 }

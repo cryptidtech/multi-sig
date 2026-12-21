@@ -352,12 +352,17 @@ impl Versioned for ThresholdDisclosureVersioned {
     }
 }
 
-/// The share list of the BLS threshold payload, at one schema version.
+/// The share map of the BLS threshold payload, at one schema version.
 ///
-/// The value is crate-internal: the `ThresholdData` attribute carries the
-/// body, and the envelope verifies the same bytes through the compiled
-/// schema in the tests of the crate, so the share list of a payload
-/// attribute stays byte-identical across the wire forms.
+/// The value is crate-internal: the standalone value seals and opens
+/// through this envelope in its
+/// [`VbareValue`](super::VbareValue) impl, and the `ThresholdData`
+/// attribute of a `Multisig` rides the unpacked attribute body inside every
+/// outer wire form. One entry of the share map carries the identifier of
+/// the share as its key and the share payload bytes as its value, and the
+/// key and value of one entry concatenated are the share entry of the
+/// attribute body, so the share map and the attribute body carry the same
+/// shares byte for byte.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ThresholdDataVersioned {

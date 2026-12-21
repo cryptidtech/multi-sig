@@ -197,7 +197,86 @@ fn test_open_domain_rejections() {
     );
 }
 
-/// ciphertext attributes stay opaque through every form
+/// the sealed form of the share map of the threshold payload: the schema
+/// version, then the count and the key and value of every share, one
+/// entry per share
+#[test]
+fn test_threshold_data_share_map() {
+    use ::vbare::Bytes;
+    use multi_sig::serde::vbare::{SCHEMA_VERSION, ThresholdDataVersioned, Versioned, generated};
+
+    let entry = |high: u8, value: u8| generated::threshold_data_v1::ShareEntry {
+        key: {
+            let mut key = Vec::with_capacity(32);
+            key.push(high);
+            key.resize(32, 0);
+            Bytes::copy_from_slice(&key)
+        },
+        value: Bytes::copy_from_slice(&[0x02, 0x03, 0x00, 0x04, value, value, value, value]),
+    };
+    let body = generated::threshold_data_v1::ThresholdData {
+        shares: vec![entry(0x03, 0xa2), entry(0x01, 0xa0), entry(0x02, 0xa1)],
+    };
+
+    let sealed = ThresholdDataVersioned::seal_to_vec(&body, SCHEMA_VERSION).unwrap();
+    assert_eq!(
+        hex::encode(&sealed),
+        "0100032003000000000000000000000000000000000000000000000000000000000000000802030004a2a2a2a22001000000000000000000000000000000000000000000000000000000000000000802030004a0a0a0a02002000000000000000000000000000000000000000000000000000000000000000802030004a1a1a1a1",
+        "the sealed share map is the header, the count, and the key and value of every share"
+    );
+    let opened = ThresholdDataVersioned::decode(Bytes::copy_from_slice(&sealed)).unwrap();
+    assert_eq!(opened, body, "the share map reads back");
+}
+
+/// the sealed share map rejects the broken framings and the broken varints
+#[test]
+fn test_threshold_data_share_map_rejections() {
+    use ::vbare::Bytes;
+    use multi_sig::serde::vbare::{SCHEMA_VERSION, ThresholdDataVersioned, Versioned, generated};
+
+    let decode = |bytes: &[u8]| ThresholdDataVersioned::decode(Bytes::copy_from_slice(bytes));
+
+    // a truncated header
+    assert!(decode(&[0x01]).is_err(), "one byte rejects");
+
+    // a zero version and an unknown version
+    assert!(decode(&[0x00, 0x00, 0x00]).is_err(), "version 0 rejects");
+    assert!(decode(&[0x02, 0x00, 0x00]).is_err(), "version 2 rejects");
+
+    // a non-shortest varint of the share count
+    let err = decode(&[0x01, 0x00, 0x80, 0x00]).unwrap_err().to_string();
+    assert!(
+        err.contains("minimally encoded"),
+        "a non-shortest varint rejects: {err}"
+    );
+
+    // an above-64-bit varint of the share count
+    let mut over = vec![0x01, 0x00];
+    over.extend_from_slice(&[0x80; 12]);
+    over.push(0x01);
+    let err = decode(&over).unwrap_err().to_string();
+    assert!(
+        err.contains("64 bits"),
+        "an above-64-bit varint rejects: {err}"
+    );
+
+    // trailing bytes behind the body
+    let body = ThresholdDataVersioned::seal_to_vec(
+        &generated::threshold_data_v1::ThresholdData { shares: Vec::new() },
+        SCHEMA_VERSION,
+    )
+    .unwrap();
+    let mut trailing = body.clone();
+    trailing.push(0x00);
+    let err = decode(&trailing).unwrap_err().to_string();
+    assert!(err.contains("trailing"), "trailing bytes reject: {err}");
+
+    // a shorter truncation of a body
+    let truncated = &body[..body.len() - 1];
+    assert!(decode(truncated).is_err(), "a short body rejects");
+}
+
+/// the ciphertext attribute stays opaque through every form
 #[test]
 fn test_ciphertext_attr_stays_opaque() {
     let mut ms = Builder::new(Codec::Eddsa).try_build().unwrap();
