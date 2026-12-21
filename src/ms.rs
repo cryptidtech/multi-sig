@@ -252,9 +252,9 @@ impl From<&Multisig> for Vec<u8> {
         let payload: usize = val.attributes.values().map(|a| a.len() + 12).sum();
         let mut v = Self::with_capacity(32 + val.message.len() + payload);
         // add in the sigil
-        v.append(&mut SIGIL.into());
+        v.append(&mut u64::from(SIGIL).encode_into());
         // add in the signature codec
-        v.append(&mut val.codec.into());
+        v.append(&mut u64::from(val.codec).encode_into());
         // add in the message
         encode_varbytes_into(&mut v, &val.message);
         // add in the number of attributes
@@ -262,7 +262,15 @@ impl From<&Multisig> for Vec<u8> {
         // add in the attributes
         val.attributes.iter().for_each(|(id, attr)| {
             v.append(&mut (*id).into());
-            encode_varbytes_into(&mut v, attr);
+            // A payload attribute carries the wrapper of the payload form of
+            // the build around its body; every other attribute carries its
+            // bare bytes
+            match crate::payload::attr_sigil(*id) {
+                Some(sigil) => {
+                    encode_varbytes_into(&mut v, &crate::payload::wrap_payload(sigil, attr));
+                }
+                None => encode_varbytes_into(&mut v, attr),
+            }
         });
         v
     }
@@ -273,6 +281,27 @@ impl From<&Multisig> for Vec<u8> {
 pub(crate) fn encode_varbytes_into(out: &mut Vec<u8>, data: &[u8]) {
     out.extend_from_slice(&data.len().encode_into());
     out.extend_from_slice(data);
+}
+
+/// The value of a codec, from the exact varint of an attribute
+///
+/// The `PayloadEncoding` attribute carries the varint of the codec, the
+/// wire bytes that carry no form. The conversion runs in every build.
+///
+/// # Errors
+///
+/// Returns the decoding error of a malformed varint, a code the table does
+/// not know, and trailing bytes behind the varint.
+pub(crate) fn codec_from_attr_bytes(bytes: &[u8]) -> Result<Codec, Error> {
+    let (code, rest) = u64::try_decode_from(bytes).map_err(Error::Multitrait)?;
+    if !rest.is_empty() {
+        return Err(multi_util::Error::TrailingData {
+            consumed: bytes.len() - rest.len(),
+            remaining: rest.len(),
+        }
+        .into());
+    }
+    Codec::try_from(code).map_err(Error::Multicodec)
 }
 
 impl<'a> TryFrom<&'a [u8]> for Multisig {
@@ -291,13 +320,17 @@ impl<'a> TryDecodeFrom<'a> for Multisig {
         // Track total consumed bytes to enforce MAX_DECODED_SIZE (CWE-400).
         let start_len = bytes.len();
 
-        // decode the sigil
-        let (sigil, ptr) = Codec::try_decode_from(bytes)?;
+        // decode the sigil and the signature codec: the varint of the code,
+        // then the value of the code, the conversions that carry no wire
+        // form
+        let (sigil_code, ptr) = u64::try_decode_from(bytes).map_err(Error::Multitrait)?;
+        let sigil = Codec::try_from(sigil_code).map_err(Error::Multicodec)?;
         if sigil != SIGIL {
             return Err(Error::MissingSigil);
         }
         // decode the signature codec
-        let (codec, ptr) = Codec::try_decode_from(ptr)?;
+        let (codec_code, ptr) = u64::try_decode_from(ptr).map_err(Error::Multitrait)?;
+        let codec = Codec::try_from(codec_code).map_err(Error::Multicodec)?;
         // decode the message
         let (message, ptr) = Varbytes::try_decode_from(ptr)?;
         let message = message.to_inner();
@@ -320,7 +353,17 @@ impl<'a> TryDecodeFrom<'a> for Multisig {
                     // Per-attribute size is already capped by Varbytes'
                     // MAX_DECODED_SIZE (16 MiB). The total decoded-size cap
                     // below provides a second layer of protection.
-                    if attributes.insert(id, attr.to_inner()).is_some() {
+                    // A payload attribute holds one of its two wrapper
+                    // forms around its body; strip the wrapper and keep the
+                    // bare body in memory. Every other attribute keeps its
+                    // bytes verbatim
+                    let attr = match crate::payload::attr_sigil(id) {
+                        Some(sigil) => {
+                            crate::payload::unwrap_body(attr.as_bytes(), sigil)?.to_vec()
+                        }
+                        None => attr.to_inner(),
+                    };
+                    if attributes.insert(id, attr).is_some() {
                         return Err(Error::DuplicateAttribute(id.code()));
                     }
                     // Enforce total decoded size cap
@@ -601,7 +644,7 @@ impl Builder {
 
     /// set the payload encoding codec
     pub fn with_payload_encoding(self, codec: Codec) -> Self {
-        self.with_attribute(AttrId::PayloadEncoding, codec.into())
+        self.with_attribute(AttrId::PayloadEncoding, u64::from(codec).encode_into())
     }
 
     /// set the signing scheme
@@ -1001,9 +1044,9 @@ mod tests {
         // Craft a multisig that claims more than MAX_ATTRIBUTES attributes.
         // It should be rejected with TooManyAttributes, not panic.
         let mut bad = Vec::new();
-        let sigil_bytes: Vec<u8> = Codec::Multisig.into();
+        let sigil_bytes: Vec<u8> = Codec::Multisig.code().encode_into();
         bad.extend(sigil_bytes); // sigil
-        let codec_bytes: Vec<u8> = Codec::EddsaMsig.into();
+        let codec_bytes: Vec<u8> = Codec::EddsaMsig.code().encode_into();
         bad.extend(codec_bytes); // codec
         let msg = Varbytes::new(Vec::new());
         bad.extend(msg.encode_into()); // empty message

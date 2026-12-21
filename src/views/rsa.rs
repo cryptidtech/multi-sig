@@ -29,7 +29,7 @@ impl<'a> AttrView for View<'a> {
             .attributes
             .get(&AttrId::PayloadEncoding)
             .ok_or(AttributesError::MissingPayloadEncoding)?;
-        let encoding = Codec::try_from(v.as_slice())?;
+        let encoding = crate::ms::codec_from_attr_bytes(v.as_slice())?;
         Ok(encoding)
     }
 

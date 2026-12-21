@@ -9,7 +9,7 @@ name = "multi-sig"
 readme = "README.md"
 repository = "https://github.com/cryptidtech/multi-sig.git"
 rust-version = "1.99"
-version = "3.0.0"
+version = "4.0.0"
 
 [features]
 # BLS12-381 signatures, signature shares, and share combining
@@ -17,17 +17,45 @@ bls12-381 = ["dep:blsful"]
 # ChaCha20-Poly1305 encryption of threshold metadata (partial and fully
 # confidential disclosure modes)
 chacha20 = ["dep:chacha20poly1305", "dep:getrandom", "dep:zeroize"]
-default = ["bls12-381", "chacha20", "lamport", "serde", "xmss"]
+default = ["bls12-381", "chacha20", "lamport", "multiformats", "serde", "std", "xmss"]
+# The multiformats payload wire forms (the sigil, size, and body wrappers of
+# the threshold payloads on the `Multisig` wire), and with `serde` the
+# active-form bytes of the binary serde form. The code lives in
+# `serde::multiformats`.
+multiformats = ["multi-codec/multiformats", "multi-util/multiformats"]
+# The serde traits of `Multisig` and the threshold payload values. They need
+# exactly one wire form: `serde` with neither or both of `multiformats` and
+# `vbare` is a compile error.
+serde = ["dep:serde", "multi-codec/serde", "multi-util/serde"]
+# The sealed VBARE wire forms: `seal` and `open` on `Multisig` and the four
+# threshold payload values, and with `serde` the sealed bytes of the binary
+# serde form. The code lives in `serde::vbare`. The `vbare` runtime needs
+# `std`. Selecting `vbare` for this crate should select it for the whole
+# family: turn off the default features of `multi-codec` and `multi-util` and
+# enable their `vbare` feature, the way this feature forwards it here.
+vbare = [
+    "std",
+    "dep:anyhow",
+    "dep:vbare",
+    "dep:vbare-compiler",
+    "multi-codec/vbare",
+    "multi-util/vbare",
+]
+# Standard library support, forwarded to the family dependencies. The crate
+# itself needs no compile switch today; the feature carries the forwarding
+# contract of the family.
+std = [
+    "multi-base/std",
+    "multi-codec/std",
+    "multi-trait/std",
+    "multi-util/std",
+    "thiserror/std",
+    "serde?/std",
+]
+# Feature names required by the shared family CI workflow test step
+deprecated = []
 # Lamport and Merkle-Lamport signature views
 lamport = ["dep:blake2", "dep:blake3", "dep:lamport_signature_plus", "dep:sha2", "dep:sha3", "dep:shake"]
-# `serde` is now a required dependency because the core `threshold_meta`
-# module (always compiled) derives `Serialize`/`Deserialize` for its CBOR
-# blob types. The feature flag is retained for backward compatibility and
-# controls only the public `serde` impl module.
-serde = []
-# Feature names required by the shared family CI workflow test step. No code
-# in this crate gates on these yet.
-deprecated = []
 legacy_chacha20_fallback = []
 wasm = []
 # XMSS signature views; they carry signature bytes only, so no XMSS crate is needed
@@ -35,24 +63,25 @@ xmss = []
 
 [dependencies]
 # blsful configured per-target below (blst for native, rust for wasm)
+anyhow = { version = "1", optional = true }
 blake2 = { version = "0.11.0", optional = true }
 blake3 = { version = "1.8", optional = true }
 chacha20poly1305 = { version = "0.11", optional = true }
 getrandom = { version = "0.4", optional = true }
 lamport_signature_plus = { version = "0.5.0", optional = true }
 multi-base = { version = "1.1", default-features = false }
-multi-codec = "2"
+multi-codec = { version = "4.1", default-features = false }
 multi-trait = { version = "1.1", default-features = false }
-multi-util = "2"
-serde = { version = "1.0", default-features = false, features = ["alloc", "derive"] }
-serde_cbor_2 = "0.13.0"
+multi-util = { version = "3", default-features = false }
+serde = { version = "1.0", default-features = false, features = ["alloc", "derive"], optional = true }
 sha2 = { version = "0.11", optional = true }
 sha3 = { version = "0.12", optional = true }
 shake = { version = "0.1", optional = true }
-ssh-encoding = "0.3"
+ssh-encoding = "0.4"
 ssh-key = { version = "0.7.0-rc.11", default-features = false, features = ["alloc"] }
-thiserror = { version = "2.0" }
+thiserror = { version = "2.0", default-features = false }
 unsigned-varint = { version = "0.8", features = ["std"] }
+vbare = { version = "0.2", optional = true }
 zeroize = { version = "1", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -63,17 +92,50 @@ getrandom = { version = "0.4", features = ["wasm_js"], optional = true }
 blsful = { version = "4.1.0", default-features = false, features = ["blst"], optional = true }
 
 [dev-dependencies]
+ciborium = "0.2"
 criterion = { version = "0.8", features = ["html_reports"] }
 hex = "0.4"
+postcard = { version = "1", features = ["use-std"] }
 proptest = "1.11"
 rand = "0.10"
+serde_bare = "0.5"
 serde_json = "1.0"
 serde_test = "1.0"
+toml = "0.9"
+yaml_serde = "0.10"
+
+[build-dependencies]
+vbare-compiler = { version = "0.2", optional = true }
 
 [[bench]]
 harness = false
 name = "multisig_bench"
 path = "benches/multisig_bench.rs"
+
+[[test]]
+name = "cross_form_tests"
+path = "tests/cross_form_tests.rs"
+required-features = ["multiformats", "vbare"]
+
+[[test]]
+name = "serde_multiformats_binary"
+path = "tests/serde_multiformats_binary.rs"
+required-features = ["serde", "multiformats"]
+
+[[test]]
+name = "serde_multiformats_readable"
+path = "tests/serde_multiformats_readable.rs"
+required-features = ["serde", "multiformats"]
+
+[[test]]
+name = "serde_vbare"
+path = "tests/serde_vbare.rs"
+required-features = ["serde", "vbare"]
+
+[[test]]
+name = "vbare_tests"
+path = "tests/vbare_tests.rs"
+required-features = ["vbare"]
 
 # Pedantic, nursery, and cargo lints are on. The allows suppress stylistic
 # lints that would require large-scale churn for minimal security benefit.
@@ -84,7 +146,7 @@ branches_sharing_code = "allow"
 cargo = { level = "warn", priority = -1 }
 # intentional in codec conversions
 cast_possible_truncation = "allow"
-# wrapping common terms in backticks is stylistic
+# stylistic
 doc_markdown = "allow"
 # explicit lifetimes aid readability
 elidable_lifetime_names = "allow"
@@ -100,8 +162,6 @@ items_after_statements = "allow"
 missing_const_for_fn = "allow"
 # public APIs are documented; this is noisy on impl blocks and trait impls
 missing_errors_doc = "allow"
-# we avoid panics; where they exist they are documented
-missing_panics_doc = "allow"
 # blsful pulls in duplicate versions (tracked)
 multiple_crate_versions = { level = "allow", priority = 1 }
 # too noisy on every function returning Result

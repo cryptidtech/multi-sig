@@ -45,6 +45,14 @@ SIGIL (0x1239) | signature_codec | Varbytes(message) | Varuint(num_attributes) |
 - **message** — `Varbytes` (length-prefixed). If non-empty, the signature is **combined** (it carries the signed message in-band). If empty, the signature is **detached** (the message must be supplied out-of-band for verification).
 - **attributes** — a counted list of `(AttrId, Varbytes)` pairs. Attribute IDs are u8 enum values. The decoder rejects duplicate IDs at decode time. Attributes are emitted in `BTreeMap` order (sorted by ID) for deterministic encoding.
 
+### The Sealed VBARE Form
+
+With the `vbare` feature, `seal` gives the sealed form of a value: the schema version as a little-endian `u16` (the `v1.bare` schema: `01 00`), then the BARE body of the value. `open` reads it back and rejects a truncated input, a zero or unknown version, and trailing bytes behind the body. Every value carries the same sealed form in every build, so two builds swap the outer form while the sealed form stays stable.
+
+### The Payload Form of a Payload Attribute
+
+The payload attributes `ThresholdData`, `ThresholdDisclosure`, and `ThresholdMetaCipher` carry a payload form on a wire: with `multiformats`, the sigil varuint of the attribute, the size of the body, and the body; with `vbare`, the sealed message of the body. The AEAD attribute `EncryptedThresholdMeta` and every non-payload attribute carry no wrapper. The decoders strip either payload form and keep the bare body in memory, so a wire from a multiformats build reads in a sealed build and the other way round.
+
 The preferred base encoding for Multisig strings is `Base16Lower` (lowercase hex).
 
 Encode with `Vec::<u8>::from(&ms)`, which borrows the multisig instead of cloning it (the owned `From<Multisig>` also works), and decode with `Multisig::try_from(bytes.as_slice())`.
@@ -527,12 +535,23 @@ let full_again = ViewBuilder::new(&confidential)
 
 ## Serde Serialization
 
-With the `serde` feature (default), `Multisig` supports dual-form serialization:
+The `serde` feature needs exactly one wire form: a build carries the `multiformats` form, the `vbare` form, or neither. `serde` with both or neither of the two form features fails to compile.
 
-- **Human-readable** (JSON, etc.): a struct `{ "codec": "...", "message": "...", "attributes": [...] }` where `codec` is the multicodec name, `message` is a base-encoded `Varbytes`, and `attributes` is a list of `(name, base-encoded-value)` tuples.
-- **Compact** (binary formats): the raw wire-format bytes via `serialize_bytes`.
+- **Human-readable** (JSON, etc.): a struct `{ "codec": "...", "message": "...", "attributes": [...] }` where `codec` is the multicodec name, `message` is a base-encoded `Varbytes`, and `attributes` is a list of `(name, base-encoded-value)` tuples. The struct form is the same in both wire-form builds.
+- **Compact** (binary formats): with `multiformats` (default), the multiformats wire of the value (the sigil, the codec, the message, and the attributes). With `vbare`, the sealed message of the value (the two-byte schema-version header, then the BARE body). A payload value carries the payload form of the build: with `multiformats`, the sigil, the size of the body, and the body; with `vbare`, the sealed message. Payload attributes on the `Multisig` wire carry the payload form of the build around their body, and the decoders read either form.
 
-`EncodedMultisig` serializes as a single base-encoded string in readable form and as raw bytes in compact form. `AttrId` round-trips as either a name string or a `u8`.
+```rust
+# use multi_util::serde::vbare::VbareValue;
+// the sealed form, with the vbare feature
+let sealed = ms.seal();
+let ms = Multisig::open(&sealed)?;
+
+// the multiformats form, the default wire
+let bytes = Vec::<u8>::from(&ms);
+let ms = Multisig::try_from(bytes.as_slice())?;
+```
+
+`EncodedMultisig` serializes as a single base-encoded string in readable form and as raw bytes in compact form. `AttrId` round-trips as either a name string or a `u8`. `ThresholdMetadata`, `ThresholdMetaCipher`, and `ThresholdDisclosure` run through the same two passes.
 
 ## Type-Safe Wrappers
 
@@ -555,7 +574,9 @@ Each crypto dependency sits behind its own feature. With `default-features = fal
 | `chacha20` | yes | ChaCha20-Poly1305 encryption of threshold metadata (`encrypt_threshold_meta`, `decrypt_threshold_meta`, `generate_meta_key`); without it the partial and fully confidential disclosure modes return `SharesError::MetaEncryption` |
 | `lamport` | yes | Lamport and Merkle-Lamport signature views (`lamport_signature_plus` and its hash crates) |
 | `xmss` | yes | XMSS signature views |
-| `serde` | yes | Serde serialization for `Multisig` and `AttrId` |
+| `multiformats` | yes | The multiformats wire form of `Multisig` and of the payload values, and the `serde` pass over it |
+| `vbare` | no | The sealed VBARE wire form: `seal` and `open` on `Multisig` and on the payload values, and the `serde` pass over it |
+| `serde` | yes | Serde serialization for `Multisig`, `AttrId`, and the payload values; it needs exactly one of `multiformats` and `vbare` |
 
 A codec appears in `SIG_CODECS` and `SIG_SHARE_CODECS` only when its views are compiled in.
 

@@ -141,12 +141,15 @@ pub use views::builder::{
     Unselected, ViewBuilder, ViewKind,
 };
 
+/// The multiformats and VBARE wire forms of the attribute payload values
+pub(crate) mod payload;
+
 /// Merkle-tree Lamport signature view
 #[cfg(feature = "lamport")]
 pub use views::lamport_merkle;
 
-/// Serde serialization
-#[cfg(feature = "serde")]
+/// The wire forms and the serde traits of the signature values and payload
+/// values
 pub mod serde;
 
 /// Commonly used items

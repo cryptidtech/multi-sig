@@ -1,0 +1,10 @@
+type ThresholdShare struct {
+    identifier: data[32]
+    threshold: uint
+    limit: uint
+    scheme_type: u8
+    share: data
+}
+type ThresholdData struct {
+    shares: list<ThresholdShare>
+}
