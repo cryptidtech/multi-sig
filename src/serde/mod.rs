@@ -5,7 +5,7 @@
 //! Each wire form lives in its own module, behind its own feature:
 //!
 //! - `multiformats` (the `multiformats` feature): the multiformats outer
-//!   wire of a [`Multisig`](crate::Multisig), and with it the sigil, size,
+//!   wire of a [`Multisig`], and with it the sigil, size,
 //!   and body wrappers of the payload attributes.
 //! - `vbare` (the `vbare` feature): the sealed VBARE outer wire of a
 //!   `Multisig` and of the payload values, with their `seal` and `open`.

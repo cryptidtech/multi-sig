@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Views over a [`Multisig`]: abstract, algorithm-specific interfaces over
 //! the attributes of a signature. The per-codec modules implement the six
-//! view traits. The [`threshold_meta`] module holds the disclosure modes and
+//! view traits. The [`threshold_meta`](crate::views::threshold_meta) module
+//! holds the disclosure modes and
 //! the encrypted threshold metadata helpers.
 //!
-//! Construct views with [`ViewBuilder`](crate::views::builder::ViewBuilder):
+//! Construct views with [`ViewBuilder`]:
 //! a fluent kind selector plus optional local-codec factories for custom
 //! signature schemes.
 use crate::{Error, Multisig};

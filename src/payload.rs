@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The wire forms of the attribute payload values
 //!
-//! Four values of a [`Multisig`](crate::Multisig) carry structured payloads,
+//! Four values of a [`Multisig`] carry structured payloads,
 //! and four multicodec sigils of the multi-codec table name them:
 //!
 //! | Value | Where it rides | Sigil |
@@ -34,7 +34,7 @@
 //! version header `01 00`, and a multiformats payload starts with a sigil
 //! varuint whose first byte is `0x80` or more, because every sigil is
 //! `0xd04030` or more. In a build with one form the decoder of the
-//! [`Multisig`](crate::Multisig) and of the AEAD plaintext accepts both
+//! [`Multisig`] and of the AEAD plaintext accepts both
 //! forms as well, so the bytes of a value in one form read in every build
 //! that has that form.
 //!
