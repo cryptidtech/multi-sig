@@ -25,7 +25,6 @@ use chacha20poly1305::{
 use multi_codec::Codec;
 use multi_trait::{EncodeInto, TryDecodeFrom};
 use multi_util::Varuint;
-use serde::{Deserialize, Serialize};
 #[cfg(feature = "chacha20")]
 use zeroize::Zeroizing;
 
@@ -105,27 +104,8 @@ impl<'a> TryDecodeFrom<'a> for ThresholdDisclosure {
     }
 }
 
-impl Serialize for ThresholdDisclosure {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.serialize_u8((*self).into())
-    }
-}
-
-impl<'de> Deserialize<'de> for ThresholdDisclosure {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let code = u8::deserialize(deserializer)?;
-        Self::try_from(code).map_err(serde::de::Error::custom)
-    }
-}
-
 /// The threshold parameters that may be encrypted.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ThresholdMetadata {
     /// The threshold value `t`, or `None` if not stored in the encrypted blob.
     pub threshold: Option<u16>,
@@ -152,27 +132,41 @@ impl ThresholdMetadata {
         }
     }
 
-    /// Encode to CBOR bytes.
-    pub fn to_cbor_bytes(&self) -> Result<Vec<u8>, Error> {
-        serde_cbor_2::to_vec(self).map_err(|e| {
-            Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                "CBOR encode: {e}"
-            )))
-        })
+    /// The BARE body of the payload: the presence byte and varuint of `t`,
+    /// then the same for `n`, with `0x00` for an absent field
+    ///
+    /// This is the body its two payload forms carry: the sigil, size, and
+    /// body bytes of the multiformats payload form, and the sealed body of
+    /// the VBARE form behind the two-byte schema version. The method takes
+    /// no feature, so an attribute writer in any build carries the same
+    /// body into the wrappers.
+    #[must_use]
+    pub fn encode_body(&self) -> Vec<u8> {
+        crate::payload::metadata_body(self)
     }
 
-    /// Decode from CBOR bytes.
-    pub fn from_cbor_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        serde_cbor_2::from_slice(bytes).map_err(|e| {
-            Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                "CBOR decode: {e}"
-            )))
-        })
+    /// Decodes from the BARE body of the payload, exactly
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::PayloadForm`] for a body with trailing bytes and
+    /// the decoding errors of the fields: a presence byte that is neither
+    /// `0x00` nor `0x01`, a varuint that does not decode, or a value above
+    /// the range of `u16`.
+    pub fn decode_body(bytes: &[u8]) -> Result<Self, Error> {
+        let (value, rest) = crate::payload::metadata_from_body(bytes)?;
+        if !rest.is_empty() {
+            return Err(Error::PayloadForm(format!(
+                "the metadata body carries {} trailing bytes",
+                rest.len()
+            )));
+        }
+        Ok(value)
     }
 }
 
 /// Cipher parameters for decrypting [`ThresholdMetadata`].
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ThresholdMetaCipher {
     /// The multicodec code of the AEAD cipher (e.g. `0x2000` for ChaCha20-Poly1305).
     pub cipher_codec: u64,
@@ -199,22 +193,38 @@ impl ThresholdMetaCipher {
         })
     }
 
-    /// Encode to CBOR bytes.
-    pub fn to_cbor_bytes(&self) -> Result<Vec<u8>, Error> {
-        serde_cbor_2::to_vec(self).map_err(|e| {
-            Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                "CBOR encode cipher: {e}"
-            )))
-        })
+    /// The BARE body of the payload: the varuint of the cipher codec, then
+    /// the length-prefixed nonce bytes
+    ///
+    /// This is the body its two payload forms carry: the sigil, size, and
+    /// body bytes of the multiformats payload form, and the sealed body of
+    /// the VBARE form behind the two-byte schema version. The method takes
+    /// no feature, so an attribute writer in any build carries the same
+    /// body into the wrappers.
+    ///
+    /// The `ThresholdMetaCipher` attribute holds these bytes, in every
+    /// build; the release that carried the `multiformats` forms first wrote
+    /// them as CBOR, so bytes of that release do not read here.
+    #[must_use]
+    pub fn encode_body(&self) -> Vec<u8> {
+        crate::payload::cipher_body(self)
     }
 
-    /// Decode from CBOR bytes.
-    pub fn from_cbor_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        serde_cbor_2::from_slice(bytes).map_err(|e| {
-            Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                "CBOR decode cipher: {e}"
-            )))
-        })
+    /// Decodes from the BARE body of the payload, exactly
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::PayloadForm`] for a body with trailing bytes and
+    /// the decoding errors of the two fields.
+    pub fn decode_body(bytes: &[u8]) -> Result<Self, Error> {
+        let (value, rest) = crate::payload::cipher_from_body(bytes)?;
+        if !rest.is_empty() {
+            return Err(Error::PayloadForm(format!(
+                "the cipher body carries {} trailing bytes",
+                rest.len()
+            )));
+        }
+        Ok(value)
     }
 }
 
@@ -234,7 +244,7 @@ pub fn encrypt_threshold_meta(
         )));
     }
 
-    let plaintext = meta.to_cbor_bytes()?;
+    let plaintext = crate::payload::metadata_plaintext(meta);
 
     let mut nonce_bytes = vec![0u8; 12];
     getrandom::fill(&mut nonce_bytes).map_err(|e| {
@@ -304,7 +314,7 @@ pub fn decrypt_threshold_meta(
                     )))
                 })?;
 
-            ThresholdMetadata::from_cbor_bytes(&plaintext)
+            crate::payload::metadata_from_plaintext(&plaintext)
         }
         _ => Err(Error::Shares(crate::error::SharesError::MetaEncryption(
             format!("unsupported AEAD codec: {codec}"),
@@ -313,6 +323,10 @@ pub fn decrypt_threshold_meta(
 }
 
 /// Generate a random 32-byte ChaCha20-Poly1305 key.
+///
+/// # Panics
+///
+/// Panics when the random source fails (`getrandom::fill`).
 #[cfg(feature = "chacha20")]
 pub fn generate_meta_key() -> Zeroizing<Vec<u8>> {
     let mut key = Zeroizing::new(vec![0u8; 32]);
@@ -405,10 +419,9 @@ pub fn read_threshold_params(
                     "missing ThresholdMetaCipher".to_string(),
                 ),
             )?;
-            let cipher_info =
-                ThresholdMetaCipher::from_cbor_bytes(cipher_info_bytes).map_err(|e| {
-                    Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-                })?;
+            let cipher_info = ThresholdMetaCipher::decode_body(cipher_info_bytes).map_err(|e| {
+                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
+            })?;
 
             let meta_key = meta_key.ok_or(crate::error::SharesError::MissingMetaKey)?;
 
@@ -433,10 +446,9 @@ pub fn read_threshold_params(
                     "missing ThresholdMetaCipher".to_string(),
                 ),
             )?;
-            let cipher_info =
-                ThresholdMetaCipher::from_cbor_bytes(cipher_info_bytes).map_err(|e| {
-                    Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-                })?;
+            let cipher_info = ThresholdMetaCipher::decode_body(cipher_info_bytes).map_err(|e| {
+                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
+            })?;
 
             let meta_key = meta_key.ok_or(crate::error::SharesError::MissingMetaKey)?;
 
@@ -493,12 +505,7 @@ pub fn stamp_disclosure_attrs(
             let (ciphertext, cipher_info) = encrypt_threshold_meta(&meta, meta_key)
                 .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
             attributes.insert(AttrId::EncryptedThresholdMeta, ciphertext);
-            attributes.insert(
-                AttrId::ThresholdMetaCipher,
-                cipher_info
-                    .to_cbor_bytes()
-                    .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?,
-            );
+            attributes.insert(AttrId::ThresholdMetaCipher, cipher_info.encode_body());
             attributes.insert(AttrId::ThresholdDisclosure, mode.encode_into());
         }
         ThresholdDisclosure::FullConfidential => {
@@ -508,12 +515,7 @@ pub fn stamp_disclosure_attrs(
             let (ciphertext, cipher_info) = encrypt_threshold_meta(&meta, meta_key)
                 .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
             attributes.insert(AttrId::EncryptedThresholdMeta, ciphertext);
-            attributes.insert(
-                AttrId::ThresholdMetaCipher,
-                cipher_info
-                    .to_cbor_bytes()
-                    .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?,
-            );
+            attributes.insert(AttrId::ThresholdMetaCipher, cipher_info.encode_body());
             attributes.insert(AttrId::ThresholdDisclosure, mode.encode_into());
         }
     }

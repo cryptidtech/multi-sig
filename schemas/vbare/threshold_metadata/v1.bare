@@ -1,0 +1,4 @@
+type ThresholdMetadata struct {
+    threshold: optional<uint>
+    limit: optional<uint>
+}

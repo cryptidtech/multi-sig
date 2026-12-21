@@ -72,6 +72,20 @@ pub enum Error {
     /// Unsupported signature algorithm
     #[error("Unsupported signature codec: {0}")]
     UnsupportedAlgorithm(String),
+    /// The bytes of a payload value do not carry one of its two payload
+    /// forms, or a form field does not decode
+    ///
+    /// Returned by the payload attribute wrapper of
+    /// [`crate::Multisig::try_decode_from`] and by the AEAD plaintext
+    /// decoder when a payload attribute holds neither the multiformats
+    /// payload form (sigil, size, body) nor the sealed VBARE form
+    /// (schema version, body), or when the body itself does not decode.
+    #[error("payload attributes do not carry one of the two payload forms: {0}")]
+    PayloadForm(String),
+    /// A sealed VBARE envelope or body failed to decode or encode
+    #[cfg(feature = "vbare")]
+    #[error(transparent)]
+    Wire(#[from] multi_util::serde::vbare::WireError),
 }
 
 /// Attributes errors created by this library
@@ -217,6 +231,9 @@ impl Error {
             Self::TooManyParticipants(_, _) => "TooManyParticipants",
             Self::FailedConversion(_) => "FailedConversion",
             Self::UnsupportedAlgorithm(_) => "UnsupportedAlgorithm",
+            Self::PayloadForm(_) => "PayloadForm",
+            #[cfg(feature = "vbare")]
+            Self::Wire(_) => "Wire",
         }
     }
 }

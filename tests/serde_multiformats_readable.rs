@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The human-readable serde pass of the multiformats wire form
+//!
+//! Human-readable formats carry a [`Multisig`] as its name-readable struct
+//! and a payload value as its name-readable struct, and a
+//! [`EncodedMultisig`](multi_sig::EncodedMultisig) value as its multibase
+//! string. Every pin of the struct form is the same in both wire forms, so
+//! this target needs only the `serde` and `multiformats` features.
+
+use multi_base::Base;
+use multi_codec::Codec;
+use multi_sig::{
+    Builder, EncodedMultisig, Multisig, ThresholdDisclosure, ThresholdMetaCipher, ThresholdMetadata,
+};
+use multi_trait::Null;
+use serde_json::{from_str, to_string};
+use serde_test::{Configure, Token, assert_tokens};
+
+#[test]
+fn test_ed25519_serde_encoded_string() {
+    let ms = Builder::new(Codec::Eddsa)
+        .with_signature_bytes(&[0u8; 64])
+        .with_base_encoding(Base::Base58Btc)
+        .try_build_encoded()
+        .unwrap();
+
+    assert_tokens(
+        &ms.readable(),
+        &[Token::BorrowedStr(
+            "zD4bHwUem3jQTfFd82d2koBo7sa2cAr9mvAJcXEVSAPe8mjDHRaGRYYjFmphxaAsUhENDevuR7J3xtWpW41pqEKrpMQfkZEwFopdm",
+        )],
+    )
+}
+
+#[test]
+fn test_ed25519_serde_readable() {
+    let ms = Builder::new(Codec::Eddsa)
+        .with_signature_bytes(&[0u8; 64])
+        .try_build()
+        .unwrap();
+
+    assert_tokens(
+        &ms.readable(),
+        &[
+            Token::Struct {
+                name: "multisig",
+                len: 3,
+            },
+            Token::BorrowedStr("codec"),
+            Token::BorrowedStr("eddsa"),
+            Token::BorrowedStr("message"),
+            Token::BorrowedStr("f00"),
+            Token::BorrowedStr("attributes"),
+            Token::Seq { len: Some(1) },
+            Token::Tuple { len: 2 },
+            Token::BorrowedStr("sig-data"),
+            Token::BorrowedStr(
+                "f4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            ),
+            Token::TupleEnd,
+            Token::SeqEnd,
+            Token::StructEnd,
+        ],
+    )
+}
+
+#[test]
+fn test_secp256k1_serde_encoded_string() {
+    let ms = Builder::new(Codec::Es256K)
+        .with_signature_bytes(&[0u8; 64])
+        .with_base_encoding(Base::Base58Btc)
+        .try_build_encoded()
+        .unwrap();
+
+    assert_tokens(
+        &ms.readable(),
+        &[Token::BorrowedStr(
+            "zD4bGmynFsniw14r8UfRGjEvoBEGLXGSRh69iptfk43kLUGCLhXMFVmkmLXWoj9AzWGXpG183NV8jXNdsKwY8bJVKDRhWnkUV9w6f",
+        )],
+    )
+}
+
+#[test]
+fn test_secp256k1_serde_readable() {
+    let ms = Builder::new(Codec::Es256K)
+        .with_signature_bytes(&[0u8; 64])
+        .try_build()
+        .unwrap();
+
+    assert_tokens(
+        &ms.readable(),
+        &[
+            Token::Struct {
+                name: "multisig",
+                len: 3,
+            },
+            Token::BorrowedStr("codec"),
+            Token::BorrowedStr("es256k"),
+            Token::BorrowedStr("message"),
+            Token::BorrowedStr("f00"),
+            Token::BorrowedStr("attributes"),
+            Token::Seq { len: Some(1) },
+            Token::Tuple { len: 2 },
+            Token::BorrowedStr("sig-data"),
+            Token::BorrowedStr(
+                "f4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            ),
+            Token::TupleEnd,
+            Token::SeqEnd,
+            Token::StructEnd,
+        ],
+    )
+}
+
+#[cfg(feature = "bls12-381")]
+#[test]
+fn test_bls12381g1_serde_encoded_string() {
+    let ms = EncodedMultisig::try_from(
+        "zvEpmKysTLofqideRPss5Rxttsnxkkom2xvwxZ3diG5NCWR3NZpE2qxvjyTBVAyo86smZ1sk3k6wvibxJhyU8LrsLR2x16cukcjSLF",
+    )
+    .unwrap();
+
+    assert_tokens(
+        &ms.readable(),
+        &[Token::BorrowedStr(
+            "zvEpmKysTLofqideRPss5Rxttsnxkkom2xvwxZ3diG5NCWR3NZpE2qxvjyTBVAyo86smZ1sk3k6wvibxJhyU8LrsLR2x16cukcjSLF",
+        )],
+    )
+}
+
+#[cfg(feature = "bls12-381")]
+#[test]
+fn test_bls12381g1_serde_readable() {
+    let ms = EncodedMultisig::try_from(
+        "zvEpmKysTLofqideRPss5Rxttsnxkkom2xvwxZ3diG5NCWR3NZpE2qxvjyTBVAyo86smZ1sk3k6wvibxJhyU8LrsLR2x16cukcjSLF",
+    )
+    .unwrap()
+    .to_inner();
+
+    assert_tokens(
+        &ms.readable(),
+        &[
+            Token::Struct {
+                name: "multisig",
+                len: 3,
+            },
+            Token::BorrowedStr("codec"),
+            Token::BorrowedStr("bls12_381-g1-msig"),
+            Token::BorrowedStr("message"),
+            Token::BorrowedStr("f00"),
+            Token::BorrowedStr("attributes"),
+            Token::Seq { len: Some(1) },
+            Token::Tuple { len: 2 },
+            Token::BorrowedStr("sig-data"),
+            Token::BorrowedStr(
+                "f4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            ),
+            Token::TupleEnd,
+            Token::SeqEnd,
+            Token::StructEnd,
+        ],
+    )
+}
+
+#[cfg(feature = "bls12-381")]
+#[test]
+fn test_bls12381g1_share_serde_encoded_string() {
+    let ms = EncodedMultisig::try_from(
+        "hzr1ejjsyyayykybounzzo85hy3tfkhe19ro6k973bknezbqysqm4u9oax7yfx5t6wnuyz6rnfym7zttnrfajamxdoy91hyobyebonyaryrnykyeb",
+    )
+    .unwrap();
+
+    assert_tokens(
+        &ms.readable(),
+        &[Token::BorrowedStr(
+            "hzr1ejjsyyayykybounzzo85hy3tfkhe19ro6k973bknezbqysqm4u9oax7yfx5t6wnuyz6rnfym7zttnrfajamxdoy91hyobyebonyaryrnykyeb",
+        )],
+    )
+}
+
+#[cfg(feature = "bls12-381")]
+#[test]
+fn test_bls12381g1_share_serde_readable() {
+    let ms = EncodedMultisig::try_from(
+        "hzr1ejjsyyayykybounzzo85hy3tfkhe19ro6k973bknezbqysqm4u9oax7yfx5t6wnuyz6rnfym7zttnrfajamxdoy91hyobyebonyaryrnykyeb",
+    )
+    .unwrap()
+    .to_inner();
+
+    assert_tokens(
+        &ms.readable(),
+        &[
+            Token::Struct {
+                name: "multisig",
+                len: 3,
+            },
+            Token::BorrowedStr("codec"),
+            Token::BorrowedStr("bls12_381-g1-share-msig"),
+            Token::BorrowedStr("message"),
+            Token::BorrowedStr("f00"),
+            Token::BorrowedStr("attributes"),
+            Token::Seq { len: Some(5) },
+            Token::Tuple { len: 2 },
+            Token::BorrowedStr("sig-data"),
+            Token::BorrowedStr(
+                "f3098af781f7c0662557112f921e57fb90a848b85c0b397a9fe187f4057ee3ea0a60bf8822817dbc62221709c2de3803f2e",
+            ),
+            Token::TupleEnd,
+            Token::Tuple { len: 2 },
+            Token::BorrowedStr("scheme"),
+            Token::BorrowedStr("f0102"),
+            Token::TupleEnd,
+            Token::Tuple { len: 2 },
+            Token::BorrowedStr("threshold"),
+            Token::BorrowedStr("f0103"),
+            Token::TupleEnd,
+            Token::Tuple { len: 2 },
+            Token::BorrowedStr("limit"),
+            Token::BorrowedStr("f0104"),
+            Token::TupleEnd,
+            Token::Tuple { len: 2 },
+            Token::BorrowedStr("share-identifier"),
+            Token::BorrowedStr("f0101"),
+            Token::TupleEnd,
+            Token::SeqEnd,
+            Token::StructEnd,
+        ],
+    )
+}
+
+#[test]
+fn test_null_multisig_serde_readable() {
+    let ms = Multisig::null();
+    assert_tokens(
+        &ms.readable(),
+        &[
+            Token::Struct {
+                name: "multisig",
+                len: 3,
+            },
+            Token::BorrowedStr("codec"),
+            Token::BorrowedStr("identity"),
+            Token::BorrowedStr("message"),
+            Token::BorrowedStr("f00"),
+            Token::BorrowedStr("attributes"),
+            Token::Seq { len: Some(0) },
+            Token::SeqEnd,
+            Token::StructEnd,
+        ],
+    );
+}
+
+#[test]
+fn test_encoded_null_multisig_serde_readable() {
+    let ms: EncodedMultisig = Multisig::null().into();
+    assert_tokens(&ms.readable(), &[Token::BorrowedStr("fb924000000")]);
+}
+
+/// the readable form of a payload value carries its name-readable struct
+#[test]
+fn test_threshold_metadata_serde_readable() {
+    let meta = ThresholdMetadata::new(2, 3);
+
+    assert_tokens(
+        &meta.readable(),
+        &[
+            Token::Struct {
+                name: "ThresholdMetadata",
+                len: 2,
+            },
+            Token::BorrowedStr("threshold"),
+            Token::Some,
+            Token::U16(2),
+            Token::BorrowedStr("limit"),
+            Token::Some,
+            Token::U16(3),
+            Token::StructEnd,
+        ],
+    );
+}
+
+#[test]
+fn test_threshold_meta_cipher_serde_readable() {
+    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+
+    assert_tokens(
+        &cid.readable(),
+        &[
+            Token::Struct {
+                name: "ThresholdMetaCipher",
+                len: 2,
+            },
+            Token::BorrowedStr("cipher_codec"),
+            Token::U64(53_479),
+            Token::BorrowedStr("nonce"),
+            Token::Seq { len: Some(3) },
+            Token::U8(0x01),
+            Token::U8(0x02),
+            Token::U8(0x03),
+            Token::SeqEnd,
+            Token::StructEnd,
+        ],
+    );
+}
+
+#[test]
+fn test_threshold_disclosure_serde_readable() {
+    assert_tokens(&ThresholdDisclosure::Partial.readable(), &[Token::U8(1)]);
+    assert_tokens(
+        &ThresholdDisclosure::FullConfidential.readable(),
+        &[Token::U8(2)],
+    );
+}
+
+/// the readable form round-trips through JSON
+#[test]
+fn test_ed25519_serde_json() {
+    let ms1 = Builder::new(Codec::Eddsa)
+        .with_signature_bytes(&[0u8; 64])
+        .try_build()
+        .unwrap();
+    let s = to_string(&ms1).unwrap();
+    let ms2: Multisig = from_str(&s).unwrap();
+    assert_eq!(ms1, ms2);
+}
+
+#[test]
+fn test_secp256k1_serde_json() {
+    let ms1 = Builder::new(Codec::Es256K)
+        .with_signature_bytes(&[0u8; 64])
+        .try_build()
+        .unwrap();
+    let s = to_string(&ms1).unwrap();
+    let ms2: Multisig = from_str(&s).unwrap();
+    assert_eq!(ms1, ms2);
+}
+
+#[cfg(feature = "bls12-381")]
+#[test]
+fn test_bls12381g1_serde_json() {
+    let ms1 = Builder::new(Codec::Bls12381G1Msig)
+        .with_signature_bytes(&[0u8; 64])
+        .try_build()
+        .unwrap();
+    let s = to_string(&ms1).unwrap();
+    let ms2: Multisig = from_str(&s).unwrap();
+    assert_eq!(ms1, ms2);
+}
+
+#[cfg(feature = "bls12-381")]
+#[test]
+fn test_bls12381g1_share_serde_json() {
+    let ms1 = EncodedMultisig::try_from(
+        "hzr1ejjsyyayykybounzzo85hy3tfkhe19ro6k973bknezbqysqm4u9oax7yfx5t6wnuyz6rnfym7zttnrfajamxdoy91hyobyebonyaryrnykyeb",
+    )
+    .unwrap()
+    .to_inner();
+
+    let s = to_string(&ms1).unwrap();
+    let ms2: Multisig = from_str(&s).unwrap();
+    assert_eq!(ms1, ms2);
+}
+
+/// `AttrId` deserializes from every string token (serde forwards
+/// borrowed and owned strings to `visit_str`) and from its `u8` code
+#[test]
+fn test_attrid_deserialize_all_token_forms() {
+    use multi_sig::AttrId;
+    use serde::{
+        Deserialize,
+        de::IntoDeserializer,
+        de::value::{BorrowedStrDeserializer, Error, StrDeserializer, StringDeserializer},
+    };
+    let from_str = AttrId::deserialize(StrDeserializer::<Error>::new("sig-data"));
+    assert!(from_str.ok() == Some(AttrId::SigData));
+    let from_borrowed = AttrId::deserialize(BorrowedStrDeserializer::<Error>::new("sig-data"));
+    assert!(from_borrowed.ok() == Some(AttrId::SigData));
+    let from_string = AttrId::deserialize(StringDeserializer::<Error>::new("sig-data".to_string()));
+    assert!(from_string.ok() == Some(AttrId::SigData));
+    let from_u8 = AttrId::deserialize(IntoDeserializer::<Error>::into_deserializer(11u8));
+    assert!(from_u8.ok() == Some(AttrId::Depth));
+}
+
+/// an unknown `AttrId` name or code surfaces the crate error message
+#[test]
+fn test_attrid_deserialize_errors() {
+    use multi_sig::AttrId;
+    use serde_test::assert_de_tokens_error;
+    let name_err = AttrId::try_from("bogus").err().unwrap().to_string();
+    assert_de_tokens_error::<AttrId>(&[Token::String("bogus")], &name_err);
+    let code_err = AttrId::try_from(255u8).err().unwrap().to_string();
+    assert_de_tokens_error::<AttrId>(&[Token::U8(255)], &code_err);
+}

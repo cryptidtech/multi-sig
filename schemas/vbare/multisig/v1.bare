@@ -1,0 +1,5 @@
+type Multisig struct {
+    codec: uint
+    message: data
+    attributes: map<uint><data>
+}

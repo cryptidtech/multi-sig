@@ -1,0 +1,4 @@
+type ThresholdMetaCipher struct {
+    cipher_codec: uint
+    nonce: data
+}

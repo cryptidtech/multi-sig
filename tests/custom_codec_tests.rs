@@ -19,6 +19,7 @@ use multi_sig::{
     LocalDisclosureFn, LocalThresholdAttrFn, LocalThresholdFn, Multisig, ThresholdAttrView,
     ThresholdDisclosure, ThresholdDisclosureView, ThresholdView, ViewBuilder,
 };
+use multi_trait::TryDecodeFrom;
 use multi_util::Varuint;
 use std::sync::{
     Arc,
@@ -195,7 +196,13 @@ fn usize_attr(ms: &Multisig, id: AttrId) -> Option<usize> {
 /// yields `None`.
 fn payload_encoding_attr(ms: &Multisig) -> Option<Codec> {
     let bytes = ms.attributes.get(&AttrId::PayloadEncoding)?;
-    Codec::try_from(bytes.as_slice()).ok()
+    // the attribute carries one unsigned varint of the codec code, and
+    // nothing else
+    let (code, ptr) = <u64 as TryDecodeFrom>::try_decode_from(bytes).ok()?;
+    if !ptr.is_empty() {
+        return None;
+    }
+    Codec::try_from(code).ok()
 }
 
 /// Attribute factory for one custom scheme. It defaults to scheme `0` and
