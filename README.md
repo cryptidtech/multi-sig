@@ -5,7 +5,7 @@
 
 # Multisig
 
-A Rust implementation of the [multiformats][MULTIFORMATS] [multisig specification][MULTISIG]. The published crate is **`multi-sig`**. Depend on it as `multi-sig = "2.0"` in `Cargo.toml`. Import it as `multi_sig` in Rust, for example `use multi_sig::Builder;`.
+A Rust implementation of the [multiformats][MULTIFORMATS] [multisig specification][MULTISIG]. The published crate is **`multi-sig`**. Depend on it as `multi-sig = "4.0"` in `Cargo.toml`. Import it as `multi_sig` in Rust, for example `use multi_sig::Builder;`.
 
 ## Current Status
 
@@ -537,6 +537,15 @@ let full_again = ViewBuilder::new(&confidential)
 
 The `serde` feature needs exactly one wire form: a build carries the `multiformats` form, the `vbare` form, or neither. `serde` with both or neither of the two form features fails to compile.
 
+To use serde over the sealed VBARE form, turn off the defaults and carry the `vbare` form with the crypto features you use:
+
+```toml
+[dependencies]
+multi-sig = { version = "4.0", default-features = false, features = ["std", "serde", "vbare", "bls12-381"] }
+```
+
+The default build rides `multiformats`, and the default serde writes the multiformats wire.
+
 - **Human-readable** (JSON, etc.): a struct `{ "codec": "...", "message": "...", "attributes": [...] }` where `codec` is the multicodec name, `message` is a base-encoded `Varbytes`, and `attributes` is a list of `(name, base-encoded-value)` tuples. The struct form is the same in both wire-form builds.
 - **Compact** (binary formats): with `multiformats` (default), the multiformats wire of the value (the sigil, the codec, the message, and the attributes). With `vbare`, the sealed message of the value (the two-byte schema-version header, then the BARE body). A payload value carries the payload form of the build: with `multiformats`, the sigil, the size of the body, and the body; with `vbare`, the sealed message. Payload attributes on the `Multisig` wire carry the payload form of the build around their body, and the decoders read either form.
 
@@ -582,7 +591,7 @@ A codec appears in `SIG_CODECS` and `SIG_SHARE_CODECS` only when its views are c
 
 ## Upgrading from 1.x
 
-2.0 moves the crypto dependencies behind features. The default build keeps every view, so `multi-sig = "2.0"` behaves as 1.x did.
+The crate moves the crypto dependencies behind features as of 2.0. The default build keeps every view, so `multi-sig = "4.0"` behaves as 1.x did.
 
 - If you used `default-features = false` only to drop serde, add back what you use: `bls12-381` for the BLS views and `Builder::new_from_bls_*`, `chacha20` for `encrypt_threshold_meta`, `decrypt_threshold_meta`, and `generate_meta_key`.
 - Without `chacha20`, the `Partial` and `FullConfidential` disclosure modes return `SharesError::MetaEncryption` instead of writing the threshold in plaintext.

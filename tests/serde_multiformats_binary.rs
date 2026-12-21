@@ -221,7 +221,7 @@ fn test_null_multisig_serde_compact() {
 }
 
 #[test]
-fn test_ed25519_serde_cbor() {
+fn test_ed25519_cbor_round_trip() {
     let ms1 = Builder::new(Codec::Eddsa)
         .with_signature_bytes(&[0u8; 64])
         .try_build()
@@ -233,7 +233,7 @@ fn test_ed25519_serde_cbor() {
 }
 
 #[test]
-fn test_secp256k1_serde_cbor() {
+fn test_secp256k1_cbor_round_trip() {
     let ms1 = Builder::new(Codec::Es256K)
         .with_signature_bytes(&[0u8; 64])
         .try_build()
@@ -246,7 +246,7 @@ fn test_secp256k1_serde_cbor() {
 
 #[cfg(feature = "bls12-381")]
 #[test]
-fn test_bls12381g1_serde_cbor() {
+fn test_bls12381g1_cbor_round_trip() {
     let ms1 = Builder::new(Codec::Bls12381G1Msig)
         .with_signature_bytes(&[0u8; 64])
         .try_build()
@@ -259,7 +259,7 @@ fn test_bls12381g1_serde_cbor() {
 
 #[cfg(feature = "bls12-381")]
 #[test]
-fn test_bls12381g1_share_serde_cbor() {
+fn test_bls12381g1_share_cbor_round_trip() {
     let ms1 = EncodedMultisig::try_from(
         "hzr1ejjsyyayykybounzzo85hy3tfkhe19ro6k973bknezbqysqm4u9oax7yfx5t6wnuyz6rnfym7zttnrfajamxdoy91hyobyebonyaryrnykyeb",
     )

@@ -28,7 +28,20 @@ fn payload_ms() -> Multisig {
         .insert(AttrId::ThresholdDisclosure, vec![0x01]);
     ms.attributes
         .insert(AttrId::EncryptedThresholdMeta, vec![0xde, 0xad]);
+    ms.attributes
+        .insert(AttrId::ThresholdData, threshold_data_body());
     ms
+}
+
+/// the attribute body of the share collection, the bytes the in-memory
+/// form carries: the count, then the share entries, every entry the
+/// 32-byte identifier and the share payload bytes
+fn threshold_data_body() -> Vec<u8> {
+    let mut body = vec![0x01];
+    body.extend_from_slice(&[0x00; 30]);
+    body.extend_from_slice(&[0x01, 0xa0]);
+    body.extend_from_slice(&[0x02, 0x03, 0x02, 0x03, 0x01, 0x02, 0x03]);
+    body
 }
 
 /// the bodies of the payload attributes, with their sigils
@@ -41,6 +54,7 @@ fn payload_bodies() -> Vec<(AttrId, u64, Vec<u8>)> {
         (AttrId::ThresholdDisclosure, 0x00d0_4032, vec![0x01]),
         (AttrId::ThresholdMetaCipher, 0x00d0_4031, cid.encode_body()),
         (AttrId::EncryptedThresholdMeta, 0, vec![0xde, 0xad]),
+        (AttrId::ThresholdData, 0x00d0_4033, threshold_data_body()),
     ]
 }
 

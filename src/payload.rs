@@ -14,11 +14,15 @@
 //! A payload attribute always has the form of the value that holds it (the
 //! rules R-payload-form records in the plan). The attribute bytes of a
 //! `Multisig` in memory, and the body of every wire form the encoders write,
-//! are the value's BARE body: the bytes that the `multiformats` form and the
-//! VBARE schemas write in common, and the bytes the attribute helpers
+//! are the value's BARE body: the bytes that the attribute helpers
 //! (`From<ThresholdData> for Vec<u8>`, `ThresholdDisclosure::encode_into`)
-//! already produced. The two outer forms differ only in the wrapper around
-//! that body:
+//! already produced, and for every payload value but the share collection
+//! also the bytes that the `multiformats` form and the VBARE schemas write
+//! in common. The share collection of `ThresholdData` rides the unpacked
+//! body in both outer forms and carries the share map of its schema in the
+//! standalone sealed form that
+//! [`VbareValue`](multi_util::serde::vbare::VbareValue) seals and opens.
+//! The two outer forms differ only in the wrapper around that body:
 //!
 //! - The multiformats payload form is the sigil as a varuint, then the body
 //!   size as a varuint, then the body. The multiformats encoder of a
@@ -312,7 +316,7 @@ mod wire_tests {
 
         use crate::{
             ThresholdMetaCipher, ThresholdMetadata,
-            serde::vbare::{SCHEMA_VERSION, threshold_meta_cipher_v1, threshold_metadata_v1},
+            serde::vbare::{threshold_meta_cipher_v1, threshold_metadata_v1},
         };
         use multi_codec::Codec;
 
@@ -374,20 +378,20 @@ mod wire_tests {
             }
         }
 
-        /// The share list of the threshold payload is the body of its
-        /// schema, in the key order of the domain map
+        /// The share map of the threshold payload carries the shares of
+        /// the attribute body byte for byte
         #[cfg(feature = "bls12-381")]
         #[test]
         fn test_threshold_data_body_matches_schema() {
             use std::collections::BTreeMap;
 
+            use ::vbare::Bytes;
             use blsful::inner_types::Scalar;
             use blsful::vsss_rs::IdentifierPrimeField;
+            use multi_util::serde::vbare::VbareValue;
 
-            use crate::{
-                serde::vbare::{ThresholdDataVersioned, threshold_data_v1},
-                views::bls12381::{SchemeTypeId, SigShare, ThresholdData},
-            };
+            use crate::serde::vbare::ThresholdDataVersioned;
+            use crate::views::bls12381::{SchemeTypeId, SigShare, ThresholdData};
 
             /// one share identifier of 32 bytes
             fn identifier(high_byte: u8) -> Scalar {
@@ -410,43 +414,171 @@ mod wire_tests {
                     ),
                 );
             }
+            let data = ThresholdData(shares);
 
-            // the body of the attribute, the bytes the in-memory form has
-            // carried since before this release
-            let body: Vec<u8> = Vec::from(ThresholdData(shares.clone()));
+            // the attribute body, the bytes the in-memory form has carried
+            // since before this release: the count, then the unpacked share
+            // entry of every share, the identifier and the share payload
+            // bytes
+            let attribute_body: Vec<u8> = data.clone().into();
 
-            // the same bytes through the compiled schema of the share list
-            let schema_body = threshold_data_v1::ThresholdData {
-                shares: shares
-                    .into_values()
-                    .map(|share| threshold_data_v1::ThresholdShare {
-                        identifier: share.0.0.to_be_bytes(),
-                        threshold: share.1 as u64,
-                        limit: share.2 as u64,
-                        scheme_type: u8::from(share.3),
-                        share: Bytes::copy_from_slice(&share.4),
-                    })
-                    .collect(),
-            };
-            let mut schema_bytes = Vec::new();
-            <threshold_data_v1::ThresholdDataWire as Wire>::encode(&schema_body, &mut schema_bytes);
-            assert_eq!(
-                body, schema_bytes,
-                "the share-list body of the attribute is the body of the schema"
-            );
-
-            // the sealed form carries the version header, then the body
-            let sealed = ThresholdDataVersioned::seal_to_vec(&schema_body, SCHEMA_VERSION).unwrap();
-            let (header, sealed_body) = sealed.split_at(2);
+            // the sealed form of the value, one entry of the share map per
+            // share in the key order of the domain map: the schema version
+            // header, the count, then the key and value of every share, the
+            // identifier and the share payload bytes
+            let sealed = data.seal();
+            let (header, map_body) = sealed.split_at(2);
             assert_eq!(header, [0x01, 0x00], "the version header precedes the body");
             assert_eq!(
-                sealed_body, schema_bytes,
-                "the sealed body is the body of the schema"
+                hex::encode(map_body),
+                "032003000000000000000000000000000000000000000000000000000000000000000802030004a2a2a2a22001000000000000000000000000000000000000000000000000000000000000000802030004a0a0a0a02002000000000000000000000000000000000000000000000000000000000000000802030004a1a1a1a1",
+                "the share map is the count, then the key and value of every share"
             );
 
-            // the sealed message of the share list decodes back
+            // the share map carries the shares of the attribute body byte
+            // for byte: the key and value of one entry, concatenated, are
+            // the share entry of the attribute body, and the map framing
+            // adds the length prefixes of the two data fields around them
+            for i in 0..3usize {
+                let attribute_entry = &attribute_body[1 + 40 * i..=40 * (i + 1)];
+                let map_entry = &map_body[1 + 42 * i..=42 * (i + 1)];
+                assert_eq!(map_entry[0], 0x20, "the key length prefix precedes the key");
+                assert_eq!(
+                    &map_entry[1..33],
+                    &attribute_entry[..32],
+                    "the key of the share map is the identifier of the attribute entry"
+                );
+                assert_eq!(
+                    map_entry[33], 0x08,
+                    "the value length prefix precedes the value"
+                );
+                assert_eq!(
+                    &map_entry[34..],
+                    &attribute_entry[32..],
+                    "the value of the share map is the share payload bytes of the attribute entry"
+                );
+            }
+
+            // the sealed message opens to the domain value: the attribute
+            // body of the opened value is the body of the value
+            let opened = ThresholdData::open(&sealed).unwrap();
+            assert_eq!(
+                Vec::<u8>::from(opened),
+                attribute_body,
+                "the share map reads back"
+            );
+
+            // the sealed message of the share map decodes through the
+            // versioned envelope
             let opened = ThresholdDataVersioned::decode(Bytes::copy_from_slice(&sealed)).unwrap();
-            assert_eq!(opened, schema_body);
+            assert_eq!(
+                opened.shares.len(),
+                3,
+                "one entry of the share map per share"
+            );
+        }
+
+        /// The share map rejects the broken framings and the broken keys
+        #[cfg(feature = "bls12-381")]
+        #[test]
+        fn test_threshold_data_open_rejections() {
+            use std::collections::BTreeMap;
+
+            use blsful::inner_types::Scalar;
+            use blsful::vsss_rs::IdentifierPrimeField;
+            use multi_util::serde::vbare::VbareValue;
+
+            use crate::views::bls12381::{SchemeTypeId, SigShare, ThresholdData};
+
+            let identifier = || {
+                let mut bytes = [0u8; 32];
+                bytes[0] = 0x01;
+                Option::<Scalar>::from(Scalar::from_be_bytes(&bytes)).unwrap()
+            };
+            let data = ThresholdData(BTreeMap::from([(
+                IdentifierPrimeField(identifier()),
+                SigShare(
+                    IdentifierPrimeField(identifier()),
+                    2,
+                    3,
+                    SchemeTypeId::Basic,
+                    vec![0xa0; 4],
+                ),
+            )]));
+            let sealed = data.seal();
+
+            // a truncated header
+            assert!(ThresholdData::open(&[0x01]).is_err(), "one byte rejects");
+
+            // a zero version and an unknown version
+            assert!(
+                ThresholdData::open(&[0x00, 0x00, 0x00]).is_err(),
+                "version 0 rejects"
+            );
+            assert!(
+                ThresholdData::open(&[0x02, 0x00, 0x00]).is_err(),
+                "version 2 rejects"
+            );
+
+            // trailing bytes behind the body
+            let mut trailing = sealed.clone();
+            trailing.push(0x00);
+            assert!(
+                ThresholdData::open(&trailing).is_err(),
+                "trailing bytes reject"
+            );
+
+            // a non-shortest varint of the share count
+            let err = ThresholdData::open(&[0x01, 0x00, 0x80, 0x00])
+                .map(|_| ())
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("minimally encoded"),
+                "a non-shortest varint rejects: {err}"
+            );
+
+            // an above-64-bit varint of the share count
+            let mut over = vec![0x01, 0x00];
+            over.extend_from_slice(&[0x80; 12]);
+            over.push(0x01);
+            let err = ThresholdData::open(&over)
+                .map(|_| ())
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("64 bits"),
+                "an above-64-bit varint rejects: {err}"
+            );
+
+            // a share map key that is not a 32-byte identifier: one entry
+            // with a short key and a full share value
+            let short = [
+                0x01, 0x00, 0x01, 0x04, 0x02, 0x03, 0x00, 0x04, 0x08, 0x02, 0x03, 0x00, 0x04, 0xa0,
+                0xa0, 0xa0, 0xa0,
+            ];
+            let err = ThresholdData::open(&short)
+                .map(|_| ())
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("32-byte"),
+                "a short share map key rejects: {err}"
+            );
+
+            // two entries of one identifier: the attribute body rejects the
+            // duplicate share
+            let mut duplicate = vec![0x01, 0x00, 0x02];
+            duplicate.extend_from_slice(&sealed[3..45]);
+            duplicate.extend_from_slice(&sealed[3..45]);
+            let err = ThresholdData::open(&duplicate)
+                .map(|_| ())
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("Duplicate share identifier"),
+                "a duplicate share rejects: {err}"
+            );
         }
     }
 }

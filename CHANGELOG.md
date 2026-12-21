@@ -7,6 +7,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-21
+
+### Changed
+
+- The `threshold_data` VBARE schema writes the BLS signature-share collection as the share map the value carries in the crate: `vbare-gen` 0.2.0 rejects `data` map keys, so `schemas/vbare/threshold_data/v1.bare` writes a list of `ShareEntry` pair structs whose `key` and `value` `data` fields carry, per entry, the 32-byte big-endian share identifier and the share payload bytes. The key and value of one entry concatenated are the share entry of the attribute body byte for byte, so the list of the pairs writes the same bytes the map of the same entries in the same order writes, and the share-map pins of the crate carry both. `schemas/vbare/README.md` records the two `vbare-gen` 0.2.0 restrictions the schema lives with: `data` map keys and dashed folder names both reject, so the folder names stay `threshold_data` and the like.
+- The `ThresholdData` attribute of a `Multisig` rides the unpacked attribute body inside both outer wire forms, as before; the share map of `threshold_data/v1.bare` is the standalone sealed form of the value, and the docs of `src/payload.rs`, `src/serde/vbare/mod.rs`, and the `ThresholdDataVersioned` envelope record the split.
+- README names the published line `multi-sig = "4.0"` in the intro and in the 1.x upgrade note, and carries a serde note with a `vbare` feature snippet: turn off the defaults to ride the sealed form, as multi-util and multi-hash document.
+- The six CBOR round-trip tests drop the retired crate name from their identifiers and read `test_ed25519_cbor_round_trip` and the like, so `serde_cbor` no longer appears in the crate.
+
+### Added
+
+- `VbareValue` for `ThresholdData` behind the `vbare` and `bls12-381` features: `seal` writes the schema-version header and the share map of the `v1.bare` schema, and `open` rejects every sealed-framing error (a truncated header, a zero or unknown schema version, a non-shortest varint, an above-64-bit varint, and trailing bytes), a share map key that is not a 32-byte identifier, and every attribute-body rejection the crate carries (a threshold or limit above the participant cap, an unknown share scheme, a share identifier that is not a valid scalar, a duplicate share identifier, and a truncated share entry). The payload tests pin the sealed share map against compiled-schema bytes, `tests/vbare_tests.rs` pins the envelope and its rejection edges, and `tests/cross_form_tests.rs` carries the `ThresholdData` attribute body through both wire forms.
+
 ## [4.0.0] - 2026-12-21
 
 ### Added
