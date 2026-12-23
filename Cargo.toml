@@ -9,7 +9,7 @@ name = "multi-sig"
 readme = "README.md"
 repository = "https://github.com/cryptidtech/multi-sig.git"
 rust-version = "1.99"
-version = "4.0.1"
+version = "4.1.0"
 
 [features]
 # BLS12-381 signatures, signature shares, and share combining
@@ -23,6 +23,12 @@ default = ["bls12-381", "chacha20", "lamport", "multiformats", "serde", "std", "
 # active-form bytes of the binary serde form. The code lives in
 # `serde::multiformats`.
 multiformats = ["multi-codec/multiformats", "multi-util/multiformats"]
+# The post-quantum profile: the view dispatch and the codec lists carry only
+# post-quantum schemes and the 384/512-bit hash-based families. The profile
+# enables no algorithm feature of its own; it forwards to the `pqc` feature of
+# `multi-hash` so a `pqc` build of every family crate agrees on the digest
+# policy. Without `pqc`, the dispatch tables and the codec lists stay full.
+pqc = ["multi-hash/pqc"]
 # The serde traits of `Multisig` and the threshold payload values. They need
 # exactly one wire form: `serde` with neither or both of `multiformats` and
 # `vbare` is a compile error.
@@ -70,7 +76,8 @@ chacha20poly1305 = { version = "0.11", optional = true }
 getrandom = { version = "0.4", optional = true }
 lamport_signature_plus = { version = "0.5.0", optional = true }
 multi-base = { version = "1.1", default-features = false }
-multi-codec = { version = "4.1", default-features = false }
+multi-codec = { version = "4.2", default-features = false }
+multi-hash = { version = "5.1", default-features = false, optional = true }
 multi-trait = { version = "1.1", default-features = false }
 multi-util = { version = "3", default-features = false }
 serde = { version = "1.0", default-features = false, features = ["alloc", "derive"], optional = true }
@@ -136,6 +143,11 @@ required-features = ["serde", "vbare"]
 name = "vbare_tests"
 path = "tests/vbare_tests.rs"
 required-features = ["vbare"]
+
+[[test]]
+name = "pqc_tests"
+path = "tests/pqc_tests.rs"
+required-features = ["pqc", "bls12-381", "lamport", "xmss"]
 
 # Pedantic, nursery, and cargo lints are on. The allows suppress stylistic
 # lints that would require large-scale churn for minimal security benefit.

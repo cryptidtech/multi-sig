@@ -19,14 +19,93 @@ use std::{collections::BTreeMap, fmt};
 
 /// the number of BLS12-381 codecs in each of [`SIG_CODECS`] (G1, G2) and
 /// [`SIG_SHARE_CODECS`] (G1 share, G2 share)
+#[cfg(not(feature = "pqc"))]
 const BLS_CODEC_COUNT: usize = if cfg!(feature = "bls12-381") { 2 } else { 0 };
 
 /// the number of XMSS codecs in [`SIG_CODECS`]
-#[cfg(feature = "lamport")]
+#[cfg(all(feature = "lamport", not(feature = "pqc")))]
 const XMSS_CODEC_COUNT: usize = if cfg!(feature = "xmss") { 3 } else { 0 };
 
+/// The optional `multi-hash` dependency serves the `pqc` profile through
+/// feature forwarding alone (`pqc = ["multi-hash/pqc"]`), so a `pqc` build
+/// of every family crate agrees on the digest policy. The crate-level
+/// reference below pins the dependency for the dependency linter, which
+/// otherwise sees no code use of the forwarded dependency.
+#[cfg(feature = "pqc")]
+#[allow(unused_imports)]
+use multi_hash;
+
+/// the number of hash-based codecs of [`SIG_CODECS`] under `pqc`: zero
+/// without the `lamport` feature, or with it the six 384/512-bit Lamport
+/// rows, the six 384/512-bit Merkle-Lamport rows, and the BLAKE3-512 pair of
+/// each family
+#[cfg(feature = "pqc")]
+const PQC_SIG_LAMPORT_COUNT: usize = if cfg!(feature = "lamport") { 14 } else { 0 };
+
+/// the number of hash-based codecs of [`SIG_SHARE_CODECS`] under `pqc`: zero
+/// without the `lamport` feature, or with it the six 384/512-bit
+/// Merkle-Lamport rows and the BLAKE3-512 row
+#[cfg(feature = "pqc")]
+const PQC_SIG_SHARE_LAMPORT_COUNT: usize = if cfg!(feature = "lamport") { 7 } else { 0 };
+
+/// the list of signature codecs currently supported by the `pqc` profile:
+/// the post-quantum schemes, and of the hash-based families the 384/512-bit
+/// rows and BLAKE3-512. The classical schemes, every classical+PQ hybrid,
+/// the 256-bit rows, SHAKE128, and XMSS are out.
+#[cfg(feature = "pqc")]
+pub const SIG_CODECS: [Codec; 20 + PQC_SIG_LAMPORT_COUNT] = [
+    Codec::SlhDsaSha2128FMsig,
+    Codec::SlhDsaSha2128SMsig,
+    Codec::SlhDsaSha2192FMsig,
+    Codec::SlhDsaSha2192SMsig,
+    Codec::SlhDsaSha2256FMsig,
+    Codec::SlhDsaSha2256SMsig,
+    Codec::SlhDsaShake128FMsig,
+    Codec::SlhDsaShake128SMsig,
+    Codec::SlhDsaShake192FMsig,
+    Codec::SlhDsaShake192SMsig,
+    Codec::SlhDsaShake256FMsig,
+    Codec::SlhDsaShake256SMsig,
+    Codec::MlDsa65Msig,
+    Codec::MlDsa87Msig,
+    Codec::FnDsa512Msig,
+    Codec::FnDsa1024Msig,
+    Codec::Mayo1Msig,
+    Codec::Mayo2Msig,
+    Codec::Mayo3Msig,
+    Codec::Mayo5Msig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleSha3512Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleSha3384Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleSha2512Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleSha2384Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleBlake2B512Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleShake256Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleBlake3512Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportSha3512Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportSha3384Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportSha2512Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportSha2384Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportBlake2B512Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportShake256Sig,
+    #[cfg(feature = "lamport")]
+    Codec::LamportBlake3512Sig,
+];
+
 /// the list of signature codecs currently supported
-#[cfg(feature = "lamport")]
+#[cfg(all(feature = "lamport", not(feature = "pqc")))]
 pub const SIG_CODECS: [Codec; 55 + BLS_CODEC_COUNT + XMSS_CODEC_COUNT] = [
     #[cfg(feature = "bls12-381")]
     Codec::Bls12381G1Msig,
@@ -107,7 +186,7 @@ pub const SIG_CODECS: [Codec; 55 + BLS_CODEC_COUNT + XMSS_CODEC_COUNT] = [
 ];
 
 /// the list of signature codecs currently supported
-#[cfg(not(feature = "lamport"))]
+#[cfg(all(not(feature = "lamport"), not(feature = "pqc")))]
 pub const SIG_CODECS: [Codec; 33 + BLS_CODEC_COUNT] = [
     #[cfg(feature = "bls12-381")]
     Codec::Bls12381G1Msig,
@@ -148,8 +227,29 @@ pub const SIG_CODECS: [Codec; 33 + BLS_CODEC_COUNT] = [
     Codec::Bls12381G1Mayo2Msig,
 ];
 
+/// the list of signature share codecs supported by the `pqc` profile: of the
+/// hash-based families the 384/512-bit Merkle-Lamport rows and BLAKE3-512.
+/// The BLS12-381 shares, the 256-bit rows, and SHAKE128 are out.
+#[cfg(feature = "pqc")]
+pub const SIG_SHARE_CODECS: [Codec; PQC_SIG_SHARE_LAMPORT_COUNT] = [
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleSha3512SigShare,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleSha3384SigShare,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleSha2512SigShare,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleSha2384SigShare,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleBlake2B512SigShare,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleShake256SigShare,
+    #[cfg(feature = "lamport")]
+    Codec::LamportMerkleBlake3512SigShare,
+];
+
 /// the list of signature share codecs supported
-#[cfg(feature = "lamport")]
+#[cfg(all(feature = "lamport", not(feature = "pqc")))]
 pub const SIG_SHARE_CODECS: [Codec; 11 + BLS_CODEC_COUNT] = [
     #[cfg(feature = "bls12-381")]
     Codec::Bls12381G1ShareMsig,
@@ -169,7 +269,7 @@ pub const SIG_SHARE_CODECS: [Codec; 11 + BLS_CODEC_COUNT] = [
 ];
 
 /// the list of signature share codecs supported
-#[cfg(not(feature = "lamport"))]
+#[cfg(all(not(feature = "lamport"), not(feature = "pqc")))]
 pub const SIG_SHARE_CODECS: [Codec; BLS_CODEC_COUNT] = [
     #[cfg(feature = "bls12-381")]
     Codec::Bls12381G1ShareMsig,
@@ -781,6 +881,7 @@ mod tests {
         assert_eq!(ms1, ms2);
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_sig_codecs_unique() {
         let mut seen = std::collections::BTreeSet::new();
@@ -811,6 +912,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_eddsa() {
         let ms = Builder::new(Codec::EddsaMsig)
@@ -821,6 +923,7 @@ mod tests {
         assert_eq!(ms, Multisig::try_from(v.as_slice()).unwrap());
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_es256k() {
         let ms = Builder::new(Codec::Es256KMsig)
@@ -831,7 +934,7 @@ mod tests {
         assert_eq!(ms, Multisig::try_from(v.as_slice()).unwrap());
     }
 
-    #[cfg(feature = "bls12-381")]
+    #[cfg(all(feature = "bls12-381", not(feature = "pqc")))]
     #[test]
     fn test_bls_signature() {
         let sk = blsful::Bls12381G2::new_secret_key();
@@ -851,7 +954,7 @@ mod tests {
         assert_eq!(ms, Multisig::try_from(v.as_slice()).unwrap());
     }
 
-    #[cfg(feature = "bls12-381")]
+    #[cfg(all(feature = "bls12-381", not(feature = "pqc")))]
     #[test]
     fn test_bls_signature_combine() {
         let sk = blsful::Bls12381G2::new_secret_key();
@@ -909,6 +1012,7 @@ mod tests {
         assert_eq!(ms1, ms3);
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_eddsa_ssh_roundtrip() {
         let ms1 = Builder::new(Codec::EddsaMsig)
@@ -924,6 +1028,7 @@ mod tests {
         assert_eq!(ms1, ms2);
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_es256k_ssh_roundtrip() {
         let ms1 = Builder::new(Codec::Es256KMsig)
@@ -939,7 +1044,7 @@ mod tests {
         assert_eq!(ms1, ms2);
     }
 
-    #[cfg(feature = "bls12-381")]
+    #[cfg(all(feature = "bls12-381", not(feature = "pqc")))]
     #[test]
     fn test_bls_signature_ssh_roundtrip() {
         let sk = blsful::Bls12381G1::new_secret_key();
@@ -966,7 +1071,7 @@ mod tests {
         assert_eq!(ms1, ms2);
     }
 
-    #[cfg(feature = "bls12-381")]
+    #[cfg(all(feature = "bls12-381", not(feature = "pqc")))]
     #[test]
     fn test_bls_signature_combine_ssh_roundtrip() {
         let sk = blsful::Bls12381G2::new_secret_key();

@@ -74,13 +74,17 @@
 //!     .try_build()
 //!     .unwrap();
 //!
-//! // a data view reads the signature bytes
+//! // a data view reads the signature bytes. The example dispatches the
+//! // Ed25519 scheme; under the `pqc` profile the classical schemes are
+//! // rejected, so the views build only without it.
+//! # #[cfg(not(feature = "pqc"))] {
 //! let data = ViewBuilder::new(&ms).data().build().unwrap();
 //! assert_eq!(data.sig_bytes().unwrap(), sig_data);
 //!
 //! // an attributes view reads the payload encoding and the scheme
 //! let attrs = ViewBuilder::new(&ms).attr().build().unwrap();
 //! assert_eq!(attrs.scheme().unwrap(), 0);
+//! # }
 //! ```
 //!
 //! ## Features
@@ -97,6 +101,12 @@
 //!   without it those modes return `SharesError::MetaEncryption`
 //! - **`lamport`** (default): Lamport and Merkle-Lamport signature views
 //! - **`xmss`** (default): XMSS signature views
+//! - **`pqc`** (no): The post-quantum build profile: view dispatch and the
+//!   `SIG_CODECS`/`SIG_SHARE_CODECS` lists carry only the post-quantum
+//!   schemes and the 384/512-bit hash-based families; the classical schemes,
+//!   every classical+PQ hybrid, and the sub-384-bit rows reject with
+//!   `UnsupportedCodec`. The profile forwards to the `pqc` feature of
+//!   `multi-hash`.
 //! - **`serde`** (default): Enables serde serialization support
 //!
 //! ## Thread Safety

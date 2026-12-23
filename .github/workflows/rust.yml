@@ -161,3 +161,28 @@ jobs:
 
       - name: Run cargo audit
         run: cargo audit
+
+  # The pqc build profile over the multiformats set: the view dispatch
+  # rejects the classical schemes, every classical+PQ hybrid, and the
+  # sub-384-bit hash-based families, and the codec lists carry only the
+  # post-quantum schemes and the 384/512-bit rows. The profile needs no new
+  # crate beyond the optional multi-hash dependency, so the lint and the
+  # tests of the multiformats build with pqc added are the whole check.
+  pqc:
+    needs: [build_linux, build_macos]
+    name: PQC Profile
+    runs-on: [self-hosted, linux, x64]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Code Lint (pqc)
+        run: cargo clippy --all-targets $MULTIFORMATS --features pqc -- -D warnings
+
+      - name: Run tests (pqc)
+        run: cargo test --verbose $MULTIFORMATS --features pqc

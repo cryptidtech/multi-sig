@@ -633,7 +633,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "bls12-381")]
+    #[cfg(all(feature = "bls12-381", not(feature = "pqc")))]
     #[test]
     fn test_representative_kinds_build() {
         let ms = Builder::new(Codec::EddsaMsig)
@@ -761,6 +761,7 @@ mod tests {
         assert!(matches!(err, Error::FailedConversion(msg) if msg == "factory boom"));
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_builtin_view_wins_over_factory() {
         let ms = es256k_ms();
@@ -776,6 +777,7 @@ mod tests {
     }
 
     /// Data factory with a call counter and a sentinel payload.
+    #[cfg(not(feature = "pqc"))]
     fn ms_data_factory_with_hits(hits: Arc<AtomicUsize>) -> LocalDataFn {
         Box::new(move |_: &Multisig| {
             hits.fetch_add(1, Ordering::SeqCst);
