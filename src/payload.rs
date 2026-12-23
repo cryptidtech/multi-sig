@@ -582,3 +582,56 @@ mod wire_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod sigil_tests {
+    //! The hand-written payload sigils stay equal to the codes of their
+    //! multi-codec table rows
+
+    use multi_codec::Codec;
+
+    use crate::payload::{
+        DISCLOSURE_SIGIL, META_CIPHER_SIGIL, METADATA_SIGIL, THRESHOLD_DATA_SIGIL,
+    };
+
+    /// The metadata sigil is the code of the `threshold-metadata` row
+    #[test]
+    fn test_metadata_sigil_matches_table() {
+        assert_eq!(
+            METADATA_SIGIL,
+            Codec::ThresholdMetadata.code(),
+            "the metadata sigil must stay the code of the threshold-metadata row"
+        );
+    }
+
+    /// The meta-cipher sigil is the code of the `threshold-meta-cipher` row
+    #[test]
+    fn test_meta_cipher_sigil_matches_table() {
+        assert_eq!(
+            META_CIPHER_SIGIL,
+            Codec::ThresholdMetaCipher.code(),
+            "the meta-cipher sigil must stay the code of the threshold-meta-cipher row"
+        );
+    }
+
+    /// The disclosure sigil is the code of the `threshold-disclosure` row
+    #[test]
+    fn test_disclosure_sigil_matches_table() {
+        assert_eq!(
+            DISCLOSURE_SIGIL,
+            Codec::ThresholdDisclosure.code(),
+            "the disclosure sigil must stay the code of the threshold-disclosure row"
+        );
+    }
+
+    /// The threshold-data sigil is the code of the
+    /// `bls12_381-sig-threshold-data` row
+    #[test]
+    fn test_threshold_data_sigil_matches_table() {
+        assert_eq!(
+            THRESHOLD_DATA_SIGIL,
+            Codec::Bls12381SigThresholdData.code(),
+            "the threshold-data sigil must stay the code of the bls12_381-sig-threshold-data row"
+        );
+    }
+}
