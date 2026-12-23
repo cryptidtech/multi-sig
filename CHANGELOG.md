@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-23
+
+### Changed
+
+- Pinned the four payload sigils (`METADATA_SIGIL`, `META_CIPHER_SIGIL`, `DISCLOSURE_SIGIL`, and `THRESHOLD_DATA_SIGIL`) to the multi-codec table with one unit test per sigil, so each hand-written literal must stay equal to the `code()` of its table row (`threshold-metadata`, `threshold-meta-cipher`, `threshold-disclosure`, and `bls12_381-sig-threshold-data`).
+
 ## [4.1.0] - 2026-12-22
 
 ### Added

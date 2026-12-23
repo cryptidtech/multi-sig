@@ -9,7 +9,7 @@ name = "multi-sig"
 readme = "README.md"
 repository = "https://github.com/cryptidtech/multi-sig.git"
 rust-version = "1.99"
-version = "4.1.0"
+version = "4.1.1"
 
 [features]
 # BLS12-381 signatures, signature shares, and share combining
