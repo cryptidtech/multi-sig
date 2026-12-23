@@ -581,11 +581,12 @@ Each crypto dependency sits behind its own feature. With `default-features = fal
 |---|---|---|
 | `bls12-381` | yes | BLS12-381 signature and share views, share combining, and the `Builder::new_from_bls_*` constructors (`blsful`) |
 | `chacha20` | yes | ChaCha20-Poly1305 encryption of threshold metadata (`encrypt_threshold_meta`, `decrypt_threshold_meta`, `generate_meta_key`); without it the partial and fully confidential disclosure modes return `SharesError::MetaEncryption` |
-| `lamport` | yes | Lamport and Merkle-Lamport signature views (`lamport_signature_plus` and its hash crates) |
+| `lamport` | yes | Lamport and Merkle-Lamport signature views (`lamport_signature_plus` and its hash crates), including the BLAKE3-512 rows (the 64-octet XOF squeeze) |
 | `xmss` | yes | XMSS signature views |
 | `multiformats` | yes | The multiformats wire form of `Multisig` and of the payload values, and the `serde` pass over it |
 | `vbare` | no | The sealed VBARE wire form: `seal` and `open` on `Multisig` and on the payload values, and the `serde` pass over it |
 | `serde` | yes | Serde serialization for `Multisig`, `AttrId`, and the payload values; it needs exactly one of `multiformats` and `vbare` |
+| `pqc` | no | The post-quantum build profile: view dispatch and the `SIG_CODECS`/`SIG_SHARE_CODECS` lists carry only the post-quantum schemes and the 384/512-bit hash-based families; the classical schemes, every classical+PQ hybrid, and the sub-384-bit rows reject with `UnsupportedCodec`. Forwards to the `pqc` feature of `multi-hash` |
 
 A codec appears in `SIG_CODECS` and `SIG_SHARE_CODECS` only when its views are compiled in.
 

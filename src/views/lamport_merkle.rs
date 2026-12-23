@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Merkle-tree Lamport multisig view (`lamport_signature_plus` 0.5.0 `Mt*` API):
-//! signature-share accumulation and combination.
+//! signature-share accumulation and combination, over the SHA-2/SHA-3
+//! 256/384/512, BLAKE2b-512, BLAKE2s-256, BLAKE3-256, BLAKE3-512, and
+//! SHAKE-128/256 digests.
 //!
 //! Threshold model: like the one-time Lamport view, `MtSignatureShare` blobs
 //! embed their own GF(256) identifier and leaf inclusion proof; the accumulator
@@ -21,9 +23,9 @@ use crate::{
         ThresholdDisclosure,
         dispatch::dispatch_data_view,
         lamport::{
-            Blake2b512Digest, Blake2s256Digest, Blake3_256Digest, Sha2_256Digest, Sha2_384Digest,
-            Sha2_512Digest, Sha3_256Digest, Sha3_384Digest, Sha3_512Digest, Shake128Digest,
-            Shake256Digest,
+            Blake2b512Digest, Blake2s256Digest, Blake3_256Digest, Blake3_512Digest, Sha2_256Digest,
+            Sha2_384Digest, Sha2_512Digest, Sha3_256Digest, Sha3_384Digest, Sha3_512Digest,
+            Shake128Digest, Shake256Digest,
         },
     },
 };
@@ -57,6 +59,7 @@ fn share_codec(codec: Codec) -> Result<Codec, Error> {
         Codec::LamportMerkleBlake2B512Sig => Ok(Codec::LamportMerkleBlake2B512SigShare),
         Codec::LamportMerkleBlake2S256Sig => Ok(Codec::LamportMerkleBlake2S256SigShare),
         Codec::LamportMerkleBlake3256Sig => Ok(Codec::LamportMerkleBlake3256SigShare),
+        Codec::LamportMerkleBlake3512Sig => Ok(Codec::LamportMerkleBlake3512SigShare),
         Codec::LamportMerkleShake128Sig => Ok(Codec::LamportMerkleShake128SigShare),
         Codec::LamportMerkleShake256Sig => Ok(Codec::LamportMerkleShake256SigShare),
         Codec::LamportMerkleSha3256SigShare => Ok(Codec::LamportMerkleSha3256Sig),
@@ -68,6 +71,7 @@ fn share_codec(codec: Codec) -> Result<Codec, Error> {
         Codec::LamportMerkleBlake2B512SigShare => Ok(Codec::LamportMerkleBlake2B512Sig),
         Codec::LamportMerkleBlake2S256SigShare => Ok(Codec::LamportMerkleBlake2S256Sig),
         Codec::LamportMerkleBlake3256SigShare => Ok(Codec::LamportMerkleBlake3256Sig),
+        Codec::LamportMerkleBlake3512SigShare => Ok(Codec::LamportMerkleBlake3512Sig),
         Codec::LamportMerkleShake128SigShare => Ok(Codec::LamportMerkleShake128Sig),
         Codec::LamportMerkleShake256SigShare => Ok(Codec::LamportMerkleShake256Sig),
         _ => Err(Error::UnsupportedAlgorithm(codec.to_string())),
@@ -131,6 +135,7 @@ fn combine_blobs(codec: Codec, blobs: &[Vec<u8>]) -> Result<(Vec<u8>, u8), Error
         Codec::LamportMerkleBlake2B512Sig => combine_signatures::<Blake2b512Digest>(blobs),
         Codec::LamportMerkleBlake2S256Sig => combine_signatures::<Blake2s256Digest>(blobs),
         Codec::LamportMerkleBlake3256Sig => combine_signatures::<Blake3_256Digest>(blobs),
+        Codec::LamportMerkleBlake3512Sig => combine_signatures::<Blake3_512Digest>(blobs),
         Codec::LamportMerkleShake128Sig => combine_signatures::<Shake128Digest>(blobs),
         Codec::LamportMerkleShake256Sig => combine_signatures::<Shake256Digest>(blobs),
         _ => return Err(Error::UnsupportedAlgorithm(codec.to_string())),
@@ -319,6 +324,7 @@ mod tests {
     use super::*;
     use crate::ViewBuilder;
     use lamport_signature_plus::MtVerifyingKey;
+    #[cfg(not(feature = "pqc"))]
     type MtSha2_256Digest = lamport_signature_plus::LamportFixedDigest<sha2::Sha256>;
 
     #[test]
@@ -342,8 +348,90 @@ mod tests {
         assert!(decode_shares(&[9, 9]).is_err());
     }
 
+    /// A real 2-of-3 threshold tree over BLAKE3-512 (the 64-octet XOF
+    /// squeeze): the new row runs the share flow in place of the SHA-2 row,
+    /// under the default build and under `pqc` alike.
+    #[test]
+    fn test_threshold_flow_2_of_3_blake3_512() {
+        type MtBlake3_512Digest = Blake3_512Digest;
+        let (shares, pk_bytes) = {
+            let (sk, pk) =
+                lamport_signature_plus::generate_mt_keys::<MtBlake3_512Digest, _>(1, rand::rng())
+                    .unwrap();
+            let key_shares = sk.split(2, 3, rand::rng()).unwrap();
+            (key_shares, pk.to_bytes())
+        };
+        assert_eq!(shares.len(), 3);
+
+        let msg = b"merkle blake3-512 threshold flow";
+
+        // each participant signs at the same leaf (leaf 0 — same leaf is
+        // required for combine)
+        let mut share_ms: Vec<Multisig> = Vec::new();
+        for mut share in shares.into_iter().take(2) {
+            let blob = share.sign(msg).unwrap().to_bytes();
+            share_ms.push(
+                Builder::new(share_codec(Codec::LamportMerkleBlake3512Sig).unwrap())
+                    .with_signature_bytes(&blob)
+                    .with_depth(1)
+                    .try_build()
+                    .unwrap(),
+            );
+        }
+
+        // accumulate on the multisig
+        let mut acc = Builder::new(Codec::LamportMerkleBlake3512Sig)
+            .with_message_bytes(&msg)
+            .try_build()
+            .unwrap();
+        for share_ms in &share_ms {
+            let next = ViewBuilder::new(&acc)
+                .threshold()
+                .build()
+                .unwrap()
+                .add_share(share_ms)
+                .unwrap();
+            acc = next;
+        }
+        // depth propagated from the share blobs
+        assert_eq!(acc.depth(), Some(1));
+
+        // shares() roundtrip
+        let recovered = ViewBuilder::new(&acc)
+            .threshold()
+            .build()
+            .unwrap()
+            .shares()
+            .unwrap();
+        assert_eq!(recovered.len(), 2);
+        assert_eq!(recovered[0].depth(), Some(1));
+
+        // combine into a full signature
+        let combined = ViewBuilder::new(&acc)
+            .threshold()
+            .build()
+            .unwrap()
+            .combine()
+            .unwrap();
+        assert_eq!(combined.codec(), Codec::LamportMerkleBlake3512Sig);
+        assert_eq!(combined.depth(), Some(1));
+        assert_eq!(combined.message, msg.to_vec());
+
+        // verify under the tree root
+        let pk = MtVerifyingKey::<MtBlake3_512Digest>::from_bytes(&pk_bytes).unwrap();
+        let sig_bytes = ViewBuilder::new(&combined)
+            .data()
+            .build()
+            .unwrap()
+            .sig_bytes()
+            .unwrap();
+        let sig = MtSignature::<MtBlake3_512Digest>::from_bytes(&sig_bytes).unwrap();
+        pk.verify(&sig, msg).unwrap();
+    }
+
     /// Build a real 2-of-3 threshold tree with lamport_signature_plus, sign
     /// with two shares, and run the multi-sig accumulate/combine flow.
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_threshold_flow_2_of_3() {
         let (shares, pk_bytes) = {
@@ -422,6 +510,7 @@ mod tests {
         pk.verify(&sig, msg).unwrap();
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_depth_mismatch_rejected() {
         let (sk, _pk) =
@@ -475,6 +564,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_combine_empty_fails() {
         let acc = Builder::new(Codec::LamportMerkleSha2256Sig)

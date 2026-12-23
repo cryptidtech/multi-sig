@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Lamport one-time hash-based signature multisig view (SHA3-256/384/512,
-//! SHA2-256/384/512, BLAKE2b-512, BLAKE2s-256, BLAKE3-256, SHAKE-128/256),
+//! SHA2-256/384/512, BLAKE2b-512, BLAKE2s-256, BLAKE3-256, BLAKE3-512, and
+//! SHAKE-128/256; the 512-bit BLAKE3 digest is the 64-octet XOF squeeze),
 //! including threshold signature-share accumulation and combination.
 //!
 //! Threshold model: unlike BLS (scalar-identifier interpolation over the group),
@@ -53,6 +54,26 @@ impl LamportDigest for Blake3_256Digest {
     }
 }
 
+/// BLAKE3 512-bit digest for Lamport: the XOF squeeze of the default BLAKE3
+/// hasher into 64 octets (not a RustCrypto/hashes crate, so direct impl).
+#[derive(Copy, Clone, Debug, Default)]
+pub struct Blake3_512Digest;
+
+impl LamportDigest for Blake3_512Digest {
+    fn digest_size_in_bits() -> usize {
+        512
+    }
+
+    fn digest(data: &[u8]) -> Vec<u8> {
+        let mut out = vec![0u8; 64];
+        blake3::Hasher::new()
+            .update(data)
+            .finalize_xof()
+            .fill(&mut out);
+        out
+    }
+}
+
 pub(crate) struct View<'a> {
     ms: &'a Multisig,
 }
@@ -77,6 +98,7 @@ fn share_codec(codec: Codec) -> Result<Codec, Error> {
         Codec::LamportBlake2B512Sig => Ok(Codec::LamportBlake2B512SigShare),
         Codec::LamportBlake2S256Sig => Ok(Codec::LamportBlake2S256SigShare),
         Codec::LamportBlake3256Sig => Ok(Codec::LamportBlake3256SigShare),
+        Codec::LamportBlake3512Sig => Ok(Codec::LamportBlake3512SigShare),
         Codec::LamportShake128Sig => Ok(Codec::LamportShake128SigShare),
         Codec::LamportShake256Sig => Ok(Codec::LamportShake256SigShare),
         _ => Err(Error::UnsupportedAlgorithm(codec.to_string())),
@@ -111,6 +133,7 @@ fn combine_blobs(codec: Codec, blobs: &[Vec<u8>]) -> Result<Vec<u8>, Error> {
         Codec::LamportBlake2B512Sig => combine_signatures::<Blake2b512Digest>(blobs),
         Codec::LamportBlake2S256Sig => combine_signatures::<Blake2s256Digest>(blobs),
         Codec::LamportBlake3256Sig => combine_signatures::<Blake3_256Digest>(blobs),
+        Codec::LamportBlake3512Sig => combine_signatures::<Blake3_512Digest>(blobs),
         Codec::LamportShake128Sig => combine_signatures::<Shake128Digest>(blobs),
         Codec::LamportShake256Sig => combine_signatures::<Shake256Digest>(blobs),
         _ => return Err(Error::UnsupportedAlgorithm(codec.to_string())),

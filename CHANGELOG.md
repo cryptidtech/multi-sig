@@ -7,6 +7,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-22
+
+### Added
+
+- The `pqc` build profile. With the feature the view dispatch rejects the classical schemes (Ed25519 and XEdDSA, secp256k1, the NIST curves, RSA, and BLS12-381), every classical+PQ hybrid (Ed25519-MAYO2, Ed25519-ML-DSA-65, Ed25519-FN-DSA-512, and the BLS12-381 hybrids), and the sub-384-bit hash-based families (the 256-bit Lamport and Merkle-Lamport rows, SHAKE128, and every XMSS row) with `AttributesError::UnsupportedCodec`, the same error the fallthrough carries; the post-quantum schemes and the 384/512-bit hash-based families dispatch as before. The profile forwards to the `pqc` feature of a new optional `multi-hash` 5.1 dependency, so a `pqc` build of every family crate agrees on the digest policy, and it enables no algorithm feature of its own. The `SIG_CODECS` and `SIG_SHARE_CODECS` lists switch to PQ-only arrays under the feature: the post-quantum schemes, the 384/512-bit hash-based rows, and, new in both, the BLAKE3-512 pair of each family (`LamportBlake3512Sig` and `LamportMerkleBlake3512Sig` with their share codecs).
+- The BLAKE3-512 Lamport rows: `LamportBlake3512Sig`, `LamportBlake3512SigShare`, `LamportMerkleBlake3512Sig`, and `LamportMerkleBlake3512SigShare` join the `lamport` feature's views and dispatch in both builds, with the digest the 64-octet XOF squeeze of the default BLAKE3 hasher, and a 2-of-3 Merkle-Lamport share flow over it exercises the row in the crate tests and runs under the profile and the default build alike.
+- A dedicated `tests/pqc_tests.rs` target, feature-gated to the profile, that pins the exact PQ-only members of both codec lists and asserts the rejection of every excluded codec on the data, attributes, threshold, and threshold-attribute dispatches.
+
+### Changed
+
+- The classical-only crate tests and doc example gate themselves off under `pqc`, so the default build, each wire-form feature set, and every set with `pqc` added share one test surface.
+- `multi-codec` moves from 4.1 to 4.2 for the new codec table rows.
+
 ## [4.0.1] - 2026-12-21
 
 ### Changed

@@ -260,6 +260,7 @@ fn data_factory() -> LocalDataFn {
 
 /// Data factory with a consultation counter and sentinel payload, used to
 /// prove the factory is not consulted for a supported standard codec.
+#[cfg(not(feature = "pqc"))]
 fn counting_data_factory(hits: Arc<AtomicUsize>) -> LocalDataFn {
     Box::new(move |_: &Multisig| {
         hits.fetch_add(1, Ordering::SeqCst);
@@ -519,6 +520,7 @@ fn test_factory_error_propagates() {
 
 /// A factory registered for a standard codec with built-in support is
 /// never consulted; the built-in view answers with the real data.
+#[cfg(not(feature = "pqc"))]
 #[test]
 fn test_factory_not_consulted_for_standard_codec() {
     let ms = Builder::new(Codec::EddsaMsig)
