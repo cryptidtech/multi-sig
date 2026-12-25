@@ -2,7 +2,11 @@
 //! Security-focused tests for multi-sig
 
 use multi_codec::Codec;
-use multi_sig::{Builder, Error, MAX_THRESHOLD_PARTICIPANTS, Multisig, ViewBuilder};
+use multi_sig::{Builder, Error, Multisig};
+// The share-add pins build classical BLS rows, which the pqc profile
+// rejects, so the BLS helpers and their imports ride the same gate.
+#[cfg(not(feature = "pqc"))]
+use multi_sig::{MAX_THRESHOLD_PARTICIPANTS, ViewBuilder};
 
 /// MS-03: a multisig decode rejects bytes that trail the attribute list
 #[test]

@@ -483,6 +483,7 @@ mod tests {
     }
 
     /// One Lamport-Merkle share of the test blob, at depth 1
+    #[cfg(not(feature = "pqc"))]
     fn share_of(blob: &[u8]) -> Multisig {
         let mut share = Vec::with_capacity(blob.len() + 1);
         share.push(1);
