@@ -49,6 +49,7 @@ pub mod threshold_meta;
 pub use threshold_meta::{
     DisclosureView, MAX_THRESHOLD_PARTICIPANTS, ThresholdDisclosure, ThresholdMetaCipher,
     ThresholdMetadata, disclosure_mode, read_threshold_params, stamp_disclosure_attrs,
+    threshold_meta_aad,
 };
 #[cfg(feature = "chacha20")]
 pub use threshold_meta::{decrypt_threshold_meta, encrypt_threshold_meta, generate_meta_key};

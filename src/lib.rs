@@ -136,6 +136,7 @@ pub use types::{SignatureBytes, SignatureScheme};
 
 /// Views on the multisig
 pub mod views;
+pub use views::threshold_meta_aad;
 pub use views::{
     AttrView, ConvView, DataView, MAX_THRESHOLD_PARTICIPANTS, ThresholdAttrView,
     ThresholdDisclosure, ThresholdDisclosureView, ThresholdMetaCipher, ThresholdMetadata,

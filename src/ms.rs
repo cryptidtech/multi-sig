@@ -819,6 +819,7 @@ impl Builder {
         let mut attributes = self.attributes.unwrap_or_default();
         let _ = threshold_meta::stamp_disclosure_attrs(
             &mut attributes,
+            self.codec,
             mode,
             threshold,
             limit,
