@@ -550,6 +550,30 @@ impl Null for Multisig {
 }
 
 impl Multisig {
+    /// Decode a multisig from the multiformats wire form under a codec
+    /// allow-list
+    ///
+    /// The decoders of the crate accept a body in every signature codec the
+    /// codec table knows; the crate carries no global algorithm policy,
+    /// because the policy belongs to the verifier that runs it. A consumer
+    /// that must restrict the signature codecs it accepts decodes here: the
+    /// function rejects every wire form whose signing codec is outside
+    /// `allowed` with [`Error::UnsupportedAlgorithm`] and otherwise behaves
+    /// like `TryFrom<&[u8]>` (which rejects the bytes that trail the value).
+    ///
+    /// # Errors
+    ///
+    /// Returns every rejection of the wire decode and
+    /// [`Error::UnsupportedAlgorithm`] when the signing codec is not in the
+    /// allow-list.
+    pub fn try_decode_allowed(bytes: &[u8], allowed: &[Codec]) -> Result<Self, Error> {
+        let ms = Self::try_from(bytes)?;
+        if !allowed.contains(&ms.codec) {
+            return Err(Error::UnsupportedAlgorithm(ms.codec.to_string()));
+        }
+        Ok(ms)
+    }
+
     /// Reads the [`AttrId::SigIndex`] attribute, decoding it as a u32 big-endian.
     /// Used by XMSS stateful signatures to track the consumed leaf index.
     pub fn sig_index(&self) -> Option<u32> {
@@ -977,6 +1001,30 @@ mod tests {
             .unwrap();
         let v: Vec<u8> = ms.clone().into();
         assert_eq!(ms, Multisig::try_from(v.as_slice()).unwrap());
+    }
+
+    // MS-09: an allow-listed decode rejects a signing codec outside the list
+    #[test]
+    fn test_try_decode_allowed_rejects_a_codec_outside_the_list() {
+        let ms = Builder::new(Codec::EddsaMsig)
+            .with_signature_bytes(&[0u8; 64])
+            .try_build()
+            .unwrap();
+        let encoded: Vec<u8> = (&ms).into();
+
+        let allowed = Multisig::try_decode_allowed(&encoded, &[Codec::EddsaMsig]).unwrap();
+        assert_eq!(allowed, ms);
+
+        let rejected = Multisig::try_decode_allowed(&encoded, &[Codec::Es256KMsig]);
+        assert!(
+            matches!(rejected, Err(Error::UnsupportedAlgorithm(_))),
+            "the decode outside the allow-list rejected: {rejected:?}"
+        );
+        // the strict decode of the allow-list carries the trailing reject
+        let mut trailing_bytes: Vec<u8> = (&ms).into();
+        trailing_bytes.push(0xff);
+        let trailing = Multisig::try_decode_allowed(&trailing_bytes, &[Codec::EddsaMsig]);
+        assert!(trailing.is_err());
     }
 
     #[cfg(not(feature = "pqc"))]

@@ -58,6 +58,38 @@
 //! assert_eq!(ms1, ms2);
 //! ```
 //!
+//! ## Algorithm Policy
+//!
+//! The decoders of the crate accept a body in every signature codec the
+//! codec table knows: the crate carries no global algorithm policy, because
+//! the policy belongs to the verifier that runs it. The feature gates
+//! (`pqc`, `fips`, `deprecated`, `legacy_chacha20_fallback`) change which
+//! codecs compile in; they do not change which codecs a decode accepts. A
+//! consumer that must restrict the signature codecs it accepts decodes
+//! under an explicit allow-list with
+//! [`Multisig::try_decode_allowed`](Multisig::try_decode_allowed), which
+//! rejects every signing codec outside its list with
+//! `Error::UnsupportedAlgorithm`.
+//!
+//! ## Signature Canonical Form
+//!
+//! The crate carries no signature length check and no canonical-form check:
+//! the signature bytes an attribute carries reach the scheme views
+//! verbatim. The consumer of a signature enforces the canonical form of the
+//! scheme before it trusts a value; the scheme documentation of `multi-key`
+//! states the canonical form per codec.
+//!
+//! ## Generated-Code Exception
+//!
+//! The generated VBARE modules (the `generated` module that the build
+//! script writes from the schema folders, re-exported as
+//! `multisig_v1` and friends) keep `#[allow(missing_docs, unsafe_code,
+//! clippy::all, clippy::pedantic, clippy::nursery)]`: they carry no item
+//! documents, clippy flags parts of them, and the `Wire` impls of the
+//! `vbare` runtime are unsafe. The allow list is scoped to that one module,
+//! and the hand-written code of the crate keeps `unsafe_code` denied.
+//!
+
 //! ### Creating Views
 //!
 //! Views give type-safe access to the parts of a `Multisig`. Build them with
