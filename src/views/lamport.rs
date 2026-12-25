@@ -342,6 +342,7 @@ mod tests {
 
     /// MS-05: the one-time accumulator rejects the same share blob twice
     #[test]
+    #[cfg(not(feature = "pqc"))]
     fn test_accumulator_rejects_duplicate_share() {
         let acc = Builder::new(Codec::LamportSha2256Sig)
             .with_message_bytes(b"the message")
@@ -366,6 +367,7 @@ mod tests {
     /// MS-05: the one-time accumulator rejects a share that signs another
     /// message
     #[test]
+    #[cfg(not(feature = "pqc"))]
     fn test_accumulator_rejects_foreign_message() {
         let acc = Builder::new(Codec::LamportSha2256Sig)
             .with_message_bytes(b"the message")
@@ -386,6 +388,7 @@ mod tests {
     /// MS-05: the one-time accumulator enforces its declared limit on the
     /// share count
     #[test]
+    #[cfg(not(feature = "pqc"))]
     fn test_accumulator_enforces_declared_limit() {
         let acc = Builder::new(Codec::LamportSha2256Sig)
             .with_message_bytes(b"the message")

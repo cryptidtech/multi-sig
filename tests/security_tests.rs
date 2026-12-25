@@ -17,6 +17,7 @@ fn test_multisig_try_from_rejects_trailing_bytes() {
 }
 
 /// A BLS12-381-G1 accumulator with the declared threshold and limit
+#[cfg(not(feature = "pqc"))]
 fn bls_accumulator() -> Multisig {
     Builder::new(Codec::Bls12381G1Msig)
         .with_message_bytes(b"the message")
@@ -27,6 +28,7 @@ fn bls_accumulator() -> Multisig {
 }
 
 /// One BLS12-381-G1 signature share with the claimed threshold and limit
+#[cfg(not(feature = "pqc"))]
 fn bls_share_with_codec(codec: Codec, threshold: usize, limit: usize, id_byte: u8) -> Multisig {
     let identifier = [id_byte; 32];
     Builder::new(codec)
@@ -41,11 +43,13 @@ fn bls_share_with_codec(codec: Codec, threshold: usize, limit: usize, id_byte: u
 }
 
 /// One BLS12-381-G1 signature share with the claimed threshold and limit
+#[cfg(not(feature = "pqc"))]
 fn bls_share(threshold: usize, limit: usize, id_byte: u8) -> Multisig {
     bls_share_with_codec(Codec::Bls12381G1ShareMsig, threshold, limit, id_byte)
 }
 
 /// Add a share to the accumulator under the threshold view
+#[cfg(not(feature = "pqc"))]
 fn add(accumulator: &Multisig, share: &Multisig) -> Result<Multisig, Error> {
     ViewBuilder::new(accumulator)
         .threshold()
@@ -56,6 +60,7 @@ fn add(accumulator: &Multisig, share: &Multisig) -> Result<Multisig, Error> {
 /// MS-04: the accumulator keeps its declared threshold, a share that claims
 /// another threshold rejects
 #[test]
+#[cfg(not(feature = "pqc"))]
 fn test_add_share_rejects_threshold_mismatch() {
     let acc = bls_accumulator();
     let share = bls_share(5, 3, 1);
@@ -65,6 +70,7 @@ fn test_add_share_rejects_threshold_mismatch() {
 /// MS-04: the accumulator keeps its declared limit, a share that claims
 /// another limit rejects
 #[test]
+#[cfg(not(feature = "pqc"))]
 fn test_add_share_rejects_limit_mismatch() {
     let acc = bls_accumulator();
     let share = bls_share(2, 7, 1);
@@ -74,6 +80,7 @@ fn test_add_share_rejects_limit_mismatch() {
 /// MS-04: the accumulator keeps its first-share limits, a later share with
 /// another claim rejects on a bare accumulator
 #[test]
+#[cfg(not(feature = "pqc"))]
 fn test_add_share_rejects_first_share_limits_above_the_cap() {
     let acc = Builder::new(Codec::Bls12381G1Msig)
         .with_message_bytes(b"the message")
@@ -92,6 +99,7 @@ fn test_add_share_rejects_first_share_limits_above_the_cap() {
 
 /// MS-04: a share that signs another message rejects
 #[test]
+#[cfg(not(feature = "pqc"))]
 fn test_add_share_rejects_foreign_message() {
     let acc = bls_accumulator();
     let mut share = bls_share(2, 3, 1);
@@ -102,6 +110,7 @@ fn test_add_share_rejects_foreign_message() {
 /// MS-04: a share of another signal family (a G2 share) rejects on a G1
 /// accumulator: the accumulator codec maps to exactly one share codec
 #[test]
+#[cfg(not(feature = "pqc"))]
 fn test_add_share_rejects_foreign_share_codec() {
     let acc = bls_accumulator();
     let share = bls_share_with_codec(Codec::Bls12381G2ShareMsig, 2, 3, 1);
@@ -111,6 +120,7 @@ fn test_add_share_rejects_foreign_share_codec() {
 /// MS-04: a share whose payload encoding disagrees with the accumulator's
 /// rejects
 #[test]
+#[cfg(not(feature = "pqc"))]
 fn test_add_share_rejects_payload_encoding_mismatch() {
     let acc = Builder::new(Codec::Bls12381G1Msig)
         .with_message_bytes(b"the message")
@@ -134,6 +144,7 @@ fn test_add_share_rejects_payload_encoding_mismatch() {
 
 /// MS-04: the accumulator enforces its declared limit on the share count
 #[test]
+#[cfg(not(feature = "pqc"))]
 fn test_add_share_enforces_declared_limit() {
     let acc = bls_accumulator();
     // t = 2 and n = 3: the third share is fine, the fourth overflows the
