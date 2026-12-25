@@ -110,7 +110,7 @@ fn test_two_forms_decode_to_the_same_value() {
     let ms = payload_ms();
 
     let multiformats = Multisig::try_from(Vec::from(&ms).as_slice()).unwrap();
-    let sealed = Multisig::open(&ms.seal()).unwrap();
+    let sealed = Multisig::open(&ms.seal().expect("the multisig seals")).unwrap();
 
     assert_eq!(multiformats, sealed, "both forms decode to the value");
     assert_eq!(multiformats, ms, "the value reads back");
@@ -123,7 +123,7 @@ fn test_wires_differ_and_payload_attrs_switch_form() {
     let ms = payload_ms();
 
     let multiformats = Vec::from(&ms);
-    let sealed = ms.seal();
+    let sealed = ms.seal().expect("the multisig seals");
 
     assert_eq!(
         &multiformats[0..2],
@@ -232,7 +232,7 @@ fn test_ciphertext_attr_is_plain_in_both_forms() {
         Some(&[0xde, 0xad][..]),
         "the multiformats wire carries the ciphertext as the plain bytes"
     );
-    let sealed = ms.seal();
+    let sealed = ms.seal().expect("the multisig seals");
     assert_eq!(
         find_attr_value_bytes(&sealed, &[0x01, 0x00], AttrId::EncryptedThresholdMeta),
         Some(&[0xde, 0xad][..]),
@@ -251,7 +251,7 @@ fn test_disclosure_body_is_form_independent() {
         "the body is one varint byte"
     );
     assert_eq!(
-        mode.seal(),
+        mode.seal().expect("the disclosure seals"),
         vec![0x01, 0x00, 0x01],
         "the sealed body carries the header and the body"
     );
@@ -263,9 +263,12 @@ fn test_standalone_payload_two_forms() {
     let meta = ThresholdMetadata::new(2, 3);
 
     // the sealed form
-    assert_eq!(meta.seal(), vec![0x01, 0x00, 0x01, 0x02, 0x01, 0x03]);
     assert_eq!(
-        ThresholdMetadata::open(&meta.seal()).unwrap(),
+        meta.seal().expect("the metadata seals"),
+        vec![0x01, 0x00, 0x01, 0x02, 0x01, 0x03]
+    );
+    assert_eq!(
+        ThresholdMetadata::open(&meta.seal().expect("the metadata seals")).unwrap(),
         meta,
         "the sealed form reads back"
     );

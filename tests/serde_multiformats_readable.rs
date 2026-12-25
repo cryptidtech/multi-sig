@@ -252,7 +252,9 @@ fn test_null_multisig_serde_readable() {
 
 #[test]
 fn test_encoded_null_multisig_serde_readable() {
-    let ms: EncodedMultisig = Multisig::null().into();
+    let ms: EncodedMultisig = EncodedMultisig::from_preferred(Multisig::null())
+        // the encoded bytes of the null multisig carry no identity form
+        .expect("the null multisig encodes under the preferred base");
     assert_tokens(&ms.readable(), &[Token::BorrowedStr("fb924000000")]);
 }
 

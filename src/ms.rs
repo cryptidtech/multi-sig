@@ -902,11 +902,15 @@ impl Builder {
 
     /// build a base encoded varsig
     pub fn try_build_encoded(self) -> Result<EncodedMultisig, Error> {
-        Ok(BaseEncoded::new(
+        BaseEncoded::new(
             self.base_encoding
                 .unwrap_or_else(Multisig::preferred_encoding),
             self.try_build()?,
-        ))
+        )
+        // the multi-util 4 encoder carries every rejection through its
+        // own error type; a caller of the builder sees the crate error
+        .map_err(multi_util::Error::from)
+        .map_err(Error::from)
     }
 
     /// try to build it
@@ -1257,7 +1261,7 @@ mod tests {
         bad.extend(sigil_bytes); // sigil
         let codec_bytes: Vec<u8> = Codec::EddsaMsig.code().encode_into();
         bad.extend(codec_bytes); // codec
-        let msg = Varbytes::new(Vec::new());
+        let msg = Varbytes::try_new(Vec::new()).expect("an empty message is within the cap");
         bad.extend(msg.encode_into()); // empty message
         bad.extend(Varuint(MAX_ATTRIBUTES + 1).encode_into()); // too many attrs
 

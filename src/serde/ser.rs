@@ -17,11 +17,6 @@ use crate::{
     payload::{DISCLOSURE_SIGIL, META_CIPHER_SIGIL, METADATA_SIGIL},
 };
 
-/// The outer wire bytes of a `Multisig`, the one form of the build
-fn binary_bytes(value: &Multisig) -> Vec<u8> {
-    wire::to_wire(value)
-}
-
 /// The active payload form of a payload body, the one form of the build
 fn payload_bytes(sigil: u64, body: &[u8]) -> Vec<u8> {
     crate::payload::wrap_payload(sigil, body)
@@ -54,11 +49,17 @@ impl ser::Serialize for Multisig {
                 .map(|(id, attr)| {
                     (
                         id.to_string(),
-                        Varbytes::encoded_new(self.encoding(), attr.clone()),
+                        Varbytes::encoded_new(self.encoding(), attr.clone())
+                            // an attribute of the crate is within the default
+                            // encoding cap; the serializer cannot surface the
+                            // rejection
+                            .expect("attribute is within the default cap"),
                     )
                 })
                 .collect();
-            let message = Varbytes::encoded_new(self.encoding(), self.message.clone());
+            let message = Varbytes::encoded_new(self.encoding(), self.message.clone())
+                // the message of the crate is within the default encoding cap
+                .expect("attribute is within the default cap");
 
             let mut ss = serializer.serialize_struct(crate::ms::SIGIL.as_str(), 3)?;
             ss.serialize_field("codec", &self.codec)?;
@@ -66,7 +67,15 @@ impl ser::Serialize for Multisig {
             ss.serialize_field("attributes", &attributes)?;
             ss.end()
         } else {
-            serializer.serialize_bytes(binary_bytes(self).as_slice())
+            // the multiformats wire of a multisig builds from encoding
+            // alone; the sealed wire of the vbare build mirrors the
+            // fallible shape of the seal and carries the rejection as the
+            // serde error
+            #[cfg(all(feature = "multiformats", not(feature = "vbare")))]
+            let sealed = wire::to_wire(self);
+            #[cfg(all(feature = "vbare", not(feature = "multiformats")))]
+            let sealed = wire::to_wire(self).map_err(|e| ser::Error::custom(e.to_string()))?;
+            serializer.serialize_bytes(sealed.as_slice())
         }
     }
 }

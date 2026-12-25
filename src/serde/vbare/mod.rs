@@ -34,7 +34,7 @@
 //! use multi_util::serde::vbare::VbareValue;
 //!
 //! let meta = ThresholdMetadata::new(2, 3);
-//! let sealed = meta.seal();
+//! let sealed = meta.seal().expect("the metadata seals");
 //! // the schema version of two bytes, then the body
 //! assert_eq!(sealed[0..2], [0x01, 0x00]);
 //! let opened = ThresholdMetadata::open(&sealed).unwrap();
@@ -42,7 +42,7 @@
 //!
 //! let mode = ThresholdDisclosure::Partial;
 //! assert_eq!(
-//!     mode.seal(),
+//!     mode.seal().expect("the disclosure seals"),
 //!     vec![0x01, 0x00, 0x01],
 //!     "the schema version, then the varuint of the code"
 //! );
@@ -348,7 +348,7 @@ fn rejection(message: &str) -> WireError {
 /// The sealed bytes of a [`Multisig`], exactly as the binary serde form
 /// writes them
 #[cfg(feature = "serde")]
-pub(crate) fn to_wire(value: &Multisig) -> Vec<u8> {
+pub(crate) fn to_wire(value: &Multisig) -> Result<Vec<u8>, WireError> {
     VbareValue::seal(value)
 }
 
@@ -364,14 +364,14 @@ pub(crate) fn from_wire(bytes: &[u8]) -> Result<Multisig, crate::Error> {
 }
 
 impl VbareValue for Multisig {
-    fn seal(&self) -> Vec<u8> {
+    fn seal(&self) -> Result<Vec<u8>, WireError> {
         let value = wire_body::multisig(self);
         let mut sealed = Vec::with_capacity(MultisigVersioned::sealed_len(&value));
         sealed.extend_from_slice(&SCHEMA_VERSION.to_le_bytes());
         // The encoding of every field of the schema cannot fail, so the
         // seal at the newest schema version cannot fail with it.
         <multisig_v1::MultisigWire as Wire>::encode(&value, &mut sealed);
-        sealed
+        Ok(sealed)
     }
 
     /// Opens the sealed VBARE bytes of a `Multisig`
@@ -391,12 +391,12 @@ impl VbareValue for Multisig {
 }
 
 impl VbareValue for ThresholdMetadata {
-    fn seal(&self) -> Vec<u8> {
+    fn seal(&self) -> Result<Vec<u8>, WireError> {
         let value = wire_body::threshold_metadata(self);
         let mut sealed = Vec::with_capacity(ThresholdMetadataVersioned::sealed_len(&value));
         sealed.extend_from_slice(&SCHEMA_VERSION.to_le_bytes());
         <threshold_metadata_v1::ThresholdMetadataWire as Wire>::encode(&value, &mut sealed);
-        sealed
+        Ok(sealed)
     }
 
     /// Opens the sealed VBARE bytes of a threshold metadata value
@@ -412,12 +412,12 @@ impl VbareValue for ThresholdMetadata {
 }
 
 impl VbareValue for ThresholdMetaCipher {
-    fn seal(&self) -> Vec<u8> {
+    fn seal(&self) -> Result<Vec<u8>, WireError> {
         let value = wire_body::threshold_meta_cipher(self);
         let mut sealed = Vec::with_capacity(ThresholdMetaCipherVersioned::sealed_len(&value));
         sealed.extend_from_slice(&SCHEMA_VERSION.to_le_bytes());
         <threshold_meta_cipher_v1::ThresholdMetaCipherWire as Wire>::encode(&value, &mut sealed);
-        sealed
+        Ok(sealed)
     }
 
     /// Opens the sealed VBARE bytes of a cipher parameter value
@@ -434,12 +434,12 @@ impl VbareValue for ThresholdMetaCipher {
 }
 
 impl VbareValue for ThresholdDisclosure {
-    fn seal(&self) -> Vec<u8> {
+    fn seal(&self) -> Result<Vec<u8>, WireError> {
         let value = u64::from(u8::from(*self));
         let mut sealed = Vec::with_capacity(ThresholdDisclosureVersioned::sealed_len(&value));
         sealed.extend_from_slice(&SCHEMA_VERSION.to_le_bytes());
         <threshold_disclosure_v1::ThresholdDisclosureWire as Wire>::encode(&value, &mut sealed);
-        sealed
+        Ok(sealed)
     }
 
     /// Opens the sealed VBARE bytes of a disclosure mode
@@ -465,12 +465,12 @@ impl VbareValue for ThresholdDisclosure {
 /// rides the unpacked form inside every outer wire form.
 #[cfg(feature = "bls12-381")]
 impl VbareValue for ThresholdData {
-    fn seal(&self) -> Vec<u8> {
+    fn seal(&self) -> Result<Vec<u8>, WireError> {
         let value = wire_body::threshold_data(self);
         let mut sealed = Vec::with_capacity(ThresholdDataVersioned::sealed_len(&value));
         sealed.extend_from_slice(&SCHEMA_VERSION.to_le_bytes());
         <threshold_data_v1::ThresholdDataWire as Wire>::encode(&value, &mut sealed);
-        sealed
+        Ok(sealed)
     }
 
     /// Opens the sealed VBARE bytes of a threshold share collection

@@ -425,7 +425,7 @@ mod wire_tests {
             // share in the key order of the domain map: the schema version
             // header, the count, then the key and value of every share, the
             // identifier and the share payload bytes
-            let sealed = data.seal();
+            let sealed = data.seal().expect("the sealed share map encodes");
             let (header, map_body) = sealed.split_at(2);
             assert_eq!(header, [0x01, 0x00], "the version header precedes the body");
             assert_eq!(
@@ -504,7 +504,7 @@ mod wire_tests {
                     vec![0xa0; 4],
                 ),
             )]));
-            let sealed = data.seal();
+            let sealed = data.seal().expect("the sealed share map encodes");
 
             // a truncated header
             assert!(ThresholdData::open(&[0x01]).is_err(), "one byte rejects");

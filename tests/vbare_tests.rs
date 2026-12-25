@@ -17,7 +17,7 @@ use multi_util::serde::vbare::VbareValue;
 /// the sealed framing is the schema version, then the BARE body
 #[test]
 fn test_seal_is_header_and_body() {
-    let sealed = Multisig::null().seal();
+    let sealed = Multisig::null().seal().expect("the null multisig seals");
     assert_eq!(
         sealed[0..2],
         [0x01, 0x00],
@@ -38,14 +38,14 @@ fn test_seal_open_round_trip() {
         .try_build()
         .unwrap();
     assert_eq!(
-        Multisig::open(&ms.seal()).unwrap(),
+        Multisig::open(&ms.seal().expect("the multisig seals")).unwrap(),
         ms,
         "the Multisig reads back"
     );
 
     let meta = ThresholdMetadata::new(2, 3);
     assert_eq!(
-        ThresholdMetadata::open(&meta.seal()).unwrap(),
+        ThresholdMetadata::open(&meta.seal().expect("the metadata seals")).unwrap(),
         meta,
         "the threshold metadata reads back"
     );
@@ -57,7 +57,7 @@ fn test_seal_open_round_trip() {
         ],
     );
     assert_eq!(
-        ThresholdMetaCipher::open(&cid.seal()).unwrap(),
+        ThresholdMetaCipher::open(&cid.seal().expect("the cipher seals")).unwrap(),
         cid,
         "the cipher parameters read back"
     );
@@ -68,7 +68,7 @@ fn test_seal_open_round_trip() {
         ThresholdDisclosure::FullConfidential,
     ] {
         assert_eq!(
-            ThresholdDisclosure::open(&mode.seal()).unwrap(),
+            ThresholdDisclosure::open(&mode.seal().expect("the disclosure seals")).unwrap(),
             mode,
             "the disclosure mode reads back"
         );
@@ -84,7 +84,7 @@ fn test_seal_open_round_trip_share() {
     .unwrap()
     .to_inner();
     assert_eq!(
-        Multisig::open(&ms.seal()).unwrap(),
+        Multisig::open(&ms.seal().expect("the multisig seals")).unwrap(),
         ms,
         "the share reads back"
     );
@@ -94,17 +94,23 @@ fn test_seal_open_round_trip_share() {
 #[test]
 fn test_sealed_bodies() {
     assert_eq!(
-        ThresholdMetadata::new(2, 3).seal(),
+        ThresholdMetadata::new(2, 3)
+            .seal()
+            .expect("the metadata seals"),
         vec![0x01, 0x00, 0x01, 0x02, 0x01, 0x03],
         "the body carries the presence byte and varuint of every field"
     );
     assert_eq!(
-        ThresholdMetadata::default().seal(),
+        ThresholdMetadata::default()
+            .seal()
+            .expect("the metadata seals"),
         vec![0x01, 0x00, 0x00, 0x00],
         "the body carries an absent field as one zero byte"
     );
     assert_eq!(
-        ThresholdDisclosure::Full.seal(),
+        ThresholdDisclosure::Full
+            .seal()
+            .expect("the disclosure seals"),
         vec![0x01, 0x00, 0x00],
         "the body of a disclosure mode is one varint byte"
     );
@@ -135,11 +141,14 @@ fn test_sealed_len() {
 
     assert_eq!(
         MultisigVersioned::sealed_len(&body),
-        ms.seal().len(),
+        ms.seal().expect("the multisig seals").len(),
         "sealed_len is the exact length of the sealed message"
     );
     assert_eq!(
-        MultisigVersioned::decode(::vbare::Bytes::copy_from_slice(&ms.seal())).unwrap(),
+        MultisigVersioned::decode(::vbare::Bytes::copy_from_slice(
+            &ms.seal().expect("the multisig seals")
+        ))
+        .unwrap(),
         body,
         "the sealed message of the value decodes to its BARE body"
     );
@@ -165,7 +174,9 @@ fn test_open_rejections() {
     );
 
     // trailing bytes behind a body reject
-    let sealed = ThresholdMetadata::new(2, 3).seal();
+    let sealed = ThresholdMetadata::new(2, 3)
+        .seal()
+        .expect("the metadata seals");
     let mut trailing = sealed.clone();
     trailing.push(0x00);
     assert!(
@@ -288,7 +299,7 @@ fn test_ciphertext_attr_stays_opaque() {
     ms.attributes
         .insert(multi_sig::AttrId::EncryptedThresholdMeta, vec![0xde, 0xad]);
 
-    let sealed = ms.seal();
+    let sealed = ms.seal().expect("the multisig seals");
     assert!(
         sealed.ends_with(&[0x08, 0x02, 0xde, 0xad]),
         "the ciphertext attribute carries no wrapper in the sealed body"
@@ -319,7 +330,7 @@ fn test_open_accepts_both_wrapper_forms() {
     let mut ms = Builder::new(Codec::Eddsa).try_build().unwrap();
     ms.attributes
         .insert(multi_sig::AttrId::ThresholdMetaCipher, body.clone());
-    let sealed = ms.seal();
+    let sealed = ms.seal().expect("the multisig seals");
     let mut tail = vec![0x01, 0x00];
     tail.extend_from_slice(&body);
     assert!(
