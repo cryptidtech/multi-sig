@@ -55,6 +55,11 @@ use multi_trait::{EncodeInto, TryDecodeFrom};
 use multi_util::{Varbytes, Varuint};
 
 /// The sigil of the `ThresholdMetadata` payload, from the multi-codec table
+///
+/// The readers of the sigil live behind the `serde` and `chacha20`
+/// features; a build with neither carries the metadata type through the
+/// other wire forms only.
+#[cfg(any(feature = "serde", feature = "chacha20"))]
 pub(crate) const METADATA_SIGIL: u64 = 0x00d0_4030;
 
 /// The sigil of the `ThresholdMetaCipher` payload, from the multi-codec table
@@ -273,13 +278,12 @@ pub(crate) fn cipher_body(cipher: &ThresholdMetaCipher) -> Vec<u8> {
 pub(crate) fn cipher_from_body(bytes: &[u8]) -> Result<(ThresholdMetaCipher, &[u8]), Error> {
     let (codec, ptr) = Varuint::<u64>::try_decode_from(bytes)?;
     let (nonce, ptr) = Varbytes::try_decode_from(ptr)?;
-    Ok((
-        ThresholdMetaCipher {
-            cipher_codec: *codec,
-            nonce: nonce.to_inner(),
-        },
-        ptr,
-    ))
+    let value = ThresholdMetaCipher {
+        cipher_codec: *codec,
+        nonce: nonce.to_inner(),
+    };
+    value.validate()?;
+    Ok((value, ptr))
 }
 
 /// The AEAD plaintext of a [`ThresholdMetadata`]: the active payload form of
@@ -426,7 +430,7 @@ mod wire_tests {
             // share in the key order of the domain map: the schema version
             // header, the count, then the key and value of every share, the
             // identifier and the share payload bytes
-            let sealed = data.seal();
+            let sealed = data.seal().expect("the sealed share map encodes");
             let (header, map_body) = sealed.split_at(2);
             assert_eq!(header, [0x01, 0x00], "the version header precedes the body");
             assert_eq!(
@@ -505,7 +509,7 @@ mod wire_tests {
                     vec![0xa0; 4],
                 ),
             )]));
-            let sealed = data.seal();
+            let sealed = data.seal().expect("the sealed share map encodes");
 
             // a truncated header
             assert!(ThresholdData::open(&[0x01]).is_err(), "one byte rejects");

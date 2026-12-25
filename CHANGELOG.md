@@ -7,6 +7,74 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-25
+
+### Security
+
+The release consumes the family releases — multi-base 2.0, multi-codec 5.0,
+multi-hash 6.0 (dependency only, for the `pqc` profile's digest policy),
+multi-trait 2.0, and multi-util 4.0 — and narrows the accepted decode,
+build, and share surfaces as the security audit findings require. The
+crate releases as 5.0.0, the lock file stays in the repository, and the
+gitignore drops its `Cargo.lock` line.
+
+- MS-01: the Lamport-Merkle share decode rejects share entries behind one
+  share (the length prefix claims bytes the entry does not carry) with
+  `SharesError::TrailingData` and bounds every share-entry read by its
+  declared length instead of trusting the wire.
+- MS-02: the threshold metadata cipher validates its nonce. A stored or
+  decoded `ThresholdMetaCipher` whose nonce is not exactly 12 octets
+  rejects with `Error::Shares(..)` (an invalid cipher argument) before
+  every decrypt, instead of decrypting under a truncated nonce.
+- MS-03: the whole-value decodes consume the whole slice.
+  `Multisig`, `SigShare`, `SigCombined`, `SchemeTypeId`, and
+  `ThresholdData` reject trailing bytes with `multi_util`'s
+  `Error::TrailingData` instead of discarding them.
+- MS-04: a BLS accumulator share-add is bound to the declared envelope. A
+  share whose message is a non-empty foreign message rejects; the rebuilt
+  accumulator carries the declared threshold and limit; and the share
+  decode rejects duplicate share blobs.
+- MS-05: the Lamport accumulator share-add carries the same envelope
+  rule, and the Lamport share decode reuses it; both views reject with
+  the new `SharesError::MessageMismatch` and
+  `SharesError::PayloadEncodingMismatch { expected, found }`.
+- MS-06: the threshold metadata AEAD binds the ciphertext to its
+  container. `threshold_meta_aad` builds the additional authenticated
+  data from the wire form (codec varuint, share identifier varbytes,
+  mode varbytes, plaintext-limit varuint), the encrypt and decrypt paths
+  take it, and the decrypt validates the nonce of the cipher before the
+  AEAD runs. A re-rolled or relocated ciphertext no longer decrypts.
+- MS-07: the disclosure stamp caps the threshold and the limit at
+  `MAX_THRESHOLD_PARTICIPANTS` before the `u16` cast, and
+  `Builder::with_disclosure` returns `Result<Self, Error>`:
+  `Error::TooManyParticipants` instead of a silent truncation.
+- MS-08: one shared `validate_attributes` backs all three decoders (the
+  multiformats wire `TryDecodeFrom`, the sealed VBARE domain body, and
+  the readable serde visitor) with the same `MAX_ATTRIBUTES` and
+  `MAX_DECODED_SIZE` caps, so no assembler path skips them.
+- MS-09, MS-10: the crate documents that the algorithm policy and the
+  canonical signature form belong to the consumer. The new
+  `Multisig::try_decode_allowed` decodes under an explicit allow-list of
+  signing codecs and rejects the others with
+  `Error::UnsupportedAlgorithm`; the crate docs state that the decoders
+  accept a body in every codec the table knows, and carry no signature
+  length or canonical-form check.
+- MS-11: the crate documents the generated-code exception. The scoped
+  allow list on the `generated` VBARE module (from the build script, with
+  the runtime's unsafe `Wire` impls behind it) is the one deviation from
+  the crate lint rules, and the hand-written code keeps `unsafe_code`
+  denied.
+- The multi-util 4 shapes carry the API ports: the base-encoded build is
+  fallible (`BaseEncoded::new` rejections surface as the crate error),
+  the readable serializer carries the wrapped-value encoding cap, the
+  sealed `VbareValue::seal` impls return the seal result, and the binary
+  serde form maps a seal rejection to the serde error.
+- The fuzz surface joins the family standard: `fuzz/` carries the
+  `multisig_decode` libfuzzer target run on a weekly schedule, and the
+  workflows run least-privileged, SHA-pinned, and fork-guarded, with the
+  new audit and fuzz jobs and the `pqc` profile job (XC-01, XC-02,
+  XC-06, XC-07, XC-10).
+
 ## [4.1.1] - 2026-12-23
 
 ### Changed

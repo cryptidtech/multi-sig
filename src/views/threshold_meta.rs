@@ -16,7 +16,7 @@
 //! - **[`ThresholdDisclosure::Partial`]** — n is plaintext, t is encrypted.
 //! - **[`ThresholdDisclosure::FullConfidential`]** — both t and n are encrypted.
 
-use crate::{AttrId, Error, Multisig};
+use crate::{AttrId, Error, Multisig, error::SharesError};
 #[cfg(feature = "chacha20")]
 use chacha20poly1305::{
     ChaCha20Poly1305, Nonce,
@@ -80,9 +80,9 @@ impl TryFrom<u8> for ThresholdDisclosure {
             0 => Ok(Self::Full),
             1 => Ok(Self::Partial),
             2 => Ok(Self::FullConfidential),
-            _ => Err(Error::Shares(crate::error::SharesError::MetaEncryption(
-                format!("invalid disclosure mode: {code}"),
-            ))),
+            _ => Err(Error::Shares(SharesError::MetaEncryption(format!(
+                "invalid disclosure mode: {code}"
+            )))),
         }
     }
 }
@@ -186,11 +186,8 @@ impl ThresholdMetaCipher {
 
     /// Get the codec as a [`Codec`].
     pub fn codec(&self) -> Result<Codec, Error> {
-        Codec::try_from(self.cipher_codec).map_err(|e| {
-            Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                "invalid codec: {e}"
-            )))
-        })
+        Codec::try_from(self.cipher_codec)
+            .map_err(|e| Error::Shares(SharesError::MetaEncryption(format!("invalid codec: {e}"))))
     }
 
     /// The BARE body of the payload: the varuint of the cipher codec, then
@@ -226,52 +223,104 @@ impl ThresholdMetaCipher {
         }
         Ok(value)
     }
+
+    /// The cipher parameters the body decoders accept: a cipher codec the
+    /// codec table knows, and the 12-octet nonce the AEAD codecs of the
+    /// table require
+    ///
+    /// # Errors
+    ///
+    /// Returns an unresolvable cipher codec, and a nonce that does not
+    /// carry 12 octets.
+    pub(crate) fn validate(&self) -> Result<(), Error> {
+        self.codec()?;
+        if <[u8; 12]>::try_from(self.nonce.as_slice()).is_err() {
+            return Err(Error::Shares(SharesError::MetaEncryption(format!(
+                "a metadata cipher nonce of {} octets is not 12 octets",
+                self.nonce.len()
+            ))));
+        }
+        Ok(())
+    }
+}
+
+/// Derive the AAD that binds a threshold metadata ciphertext to its container
+///
+/// The stamp seals the encrypted metadata under `b"multi-sig threshold
+/// metadata"` followed by the container's signing codec, its declared share
+/// identifier (empty when absent), the disclosure mode, and, for a partial
+/// disclosure, the plaintext limit attribute. A decrypt that presents any
+/// other AAD fails, so a ciphertext cut from one container does not decrypt
+/// in another.
+///
+/// Returns exactly the bytes to pass to
+/// [`encrypt_threshold_meta`](encrypt_threshold_meta) and
+/// [`decrypt_threshold_meta`](decrypt_threshold_meta).
+pub fn threshold_meta_aad(
+    codec: Codec,
+    share_identifier: Option<&[u8]>,
+    mode: ThresholdDisclosure,
+    plaintext_limit: Option<usize>,
+) -> Vec<u8> {
+    const DOMAIN: &[u8] = b"multi-sig threshold metadata";
+    let mut aad = Vec::with_capacity(DOMAIN.len() + 24);
+    aad.extend_from_slice(DOMAIN);
+    aad.extend_from_slice(&Varuint(u64::from(codec)).encode_into());
+    crate::ms::encode_varbytes_into(&mut aad, share_identifier.unwrap_or(&[]));
+    let mode = mode.encode_into();
+    crate::ms::encode_varbytes_into(&mut aad, &mode);
+    if let Some(limit) = plaintext_limit {
+        let limit = Varuint(limit).encode_into();
+        crate::ms::encode_varbytes_into(&mut aad, &limit);
+    }
+    aad
 }
 
 /// Encrypt threshold metadata using ChaCha20-Poly1305 AEAD.
 ///
 /// `key` must be 32 bytes. A random nonce is generated and returned in the
-/// [`ThresholdMetaCipher`].
+/// [`ThresholdMetaCipher`]. The `aad` bytes bind the ciphertext to the
+/// container it rides: the stamp computes them with
+/// [`threshold_meta_aad`](threshold_meta_aad) from the container codec, the
+/// declared share identifier, the disclosure mode, and the plaintext limit
+/// attribute a partial disclosure carries.
+///
+/// # Errors
+///
+/// Returns a key length away from 32 octets, an RNG failure, and an AEAD
+/// seal failure.
 #[cfg(feature = "chacha20")]
 #[allow(deprecated)]
 pub fn encrypt_threshold_meta(
     meta: &ThresholdMetadata,
     key: &[u8],
+    aad: &[u8],
 ) -> Result<(Vec<u8>, ThresholdMetaCipher), Error> {
     if key.len() != 32 {
-        return Err(Error::Shares(crate::error::SharesError::MetaEncryption(
-            format!("invalid key length: expected 32, got {}", key.len()),
-        )));
+        return Err(Error::Shares(SharesError::MetaEncryption(format!(
+            "invalid key length: expected 32, got {}",
+            key.len()
+        ))));
     }
 
     let plaintext = crate::payload::metadata_plaintext(meta);
 
     let mut nonce_bytes = vec![0u8; 12];
-    getrandom::fill(&mut nonce_bytes).map_err(|e| {
-        Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-            "RNG failure: {e}"
-        )))
-    })?;
+    getrandom::fill(&mut nonce_bytes)
+        .map_err(|e| Error::Shares(SharesError::MetaEncryption(format!("RNG failure: {e}"))))?;
 
-    let cipher = ChaCha20Poly1305::new_from_slice(key).map_err(|e| {
-        Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-            "AEAD key init: {e}"
-        )))
-    })?;
+    let cipher = ChaCha20Poly1305::new_from_slice(key)
+        .map_err(|e| Error::Shares(SharesError::MetaEncryption(format!("AEAD key init: {e}"))))?;
 
     let ciphertext = cipher
         .encrypt(
             Nonce::from_slice(&nonce_bytes),
             Payload {
                 msg: &plaintext,
-                aad: b"threshold-meta",
+                aad,
             },
         )
-        .map_err(|e| {
-            Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                "AEAD seal: {e}"
-            )))
-        })?;
+        .map_err(|e| Error::Shares(SharesError::MetaEncryption(format!("AEAD seal: {e}"))))?;
 
     let cipher_info = ThresholdMetaCipher::new(Codec::Chacha20Poly1305, nonce_bytes);
     Ok((ciphertext, cipher_info))
@@ -284,20 +333,23 @@ pub fn decrypt_threshold_meta(
     encrypted: &[u8],
     cipher_info: &ThresholdMetaCipher,
     key: &[u8],
+    aad: &[u8],
 ) -> Result<ThresholdMetadata, Error> {
     if key.len() != 32 {
-        return Err(Error::Shares(crate::error::SharesError::MetaEncryption(
-            format!("invalid key length: expected 32, got {}", key.len()),
-        )));
+        return Err(Error::Shares(SharesError::MetaEncryption(format!(
+            "invalid key length: expected 32, got {}",
+            key.len()
+        ))));
     }
 
     let codec = cipher_info.codec()?;
     match codec {
         Codec::Chacha20Poly1305 => {
+            // the reader rejects a body that does not carry the nonce the
+            // AEAD requires before it allocates a ciphertext buffer
+            cipher_info.validate()?;
             let cipher = ChaCha20Poly1305::new_from_slice(key).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                    "AEAD key init: {e}"
-                )))
+                Error::Shares(SharesError::MetaEncryption(format!("AEAD key init: {e}")))
             })?;
 
             let plaintext = cipher
@@ -305,20 +357,18 @@ pub fn decrypt_threshold_meta(
                     Nonce::from_slice(&cipher_info.nonce),
                     Payload {
                         msg: encrypted,
-                        aad: b"threshold-meta",
+                        aad,
                     },
                 )
                 .map_err(|e| {
-                    Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                        "AEAD open: {e}"
-                    )))
+                    Error::Shares(SharesError::MetaEncryption(format!("AEAD open: {e}")))
                 })?;
 
             crate::payload::metadata_from_plaintext(&plaintext)
         }
-        _ => Err(Error::Shares(crate::error::SharesError::MetaEncryption(
-            format!("unsupported AEAD codec: {codec}"),
-        ))),
+        _ => Err(Error::Shares(SharesError::MetaEncryption(format!(
+            "unsupported AEAD codec: {codec}"
+        )))),
     }
 }
 
@@ -341,8 +391,9 @@ pub fn generate_meta_key() -> Zeroizing<Vec<u8>> {
 fn encrypt_threshold_meta(
     _meta: &ThresholdMetadata,
     _key: &[u8],
+    _aad: &[u8],
 ) -> Result<(Vec<u8>, ThresholdMetaCipher), Error> {
-    Err(Error::Shares(crate::error::SharesError::MetaEncryption(
+    Err(Error::Shares(SharesError::MetaEncryption(
         "threshold metadata encryption needs the `chacha20` feature".to_string(),
     )))
 }
@@ -354,8 +405,9 @@ fn decrypt_threshold_meta(
     _encrypted: &[u8],
     _cipher_info: &ThresholdMetaCipher,
     _key: &[u8],
+    _aad: &[u8],
 ) -> Result<ThresholdMetadata, Error> {
-    Err(Error::Shares(crate::error::SharesError::MetaEncryption(
+    Err(Error::Shares(SharesError::MetaEncryption(
         "threshold metadata decryption needs the `chacha20` feature".to_string(),
     )))
 }
@@ -364,9 +416,10 @@ fn decrypt_threshold_meta(
 pub fn disclosure_mode(ms: &Multisig) -> Result<ThresholdDisclosure, Error> {
     match ms.attributes.get(&AttrId::ThresholdDisclosure) {
         Some(v) => {
-            let (mode, _) = ThresholdDisclosure::try_decode_from(v.as_slice()).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-            })?;
+            let (mode, rest) = ThresholdDisclosure::try_decode_from(v.as_slice())
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
+            crate::ms::reject_trailing(v.len(), rest)
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
             Ok(mode)
         }
         None => Ok(ThresholdDisclosure::Full),
@@ -410,57 +463,57 @@ pub fn read_threshold_params(
                 .to_inner();
 
             let encrypted = ms.attributes.get(&AttrId::EncryptedThresholdMeta).ok_or(
-                crate::error::SharesError::MetaEncryption(
-                    "missing EncryptedThresholdMeta".to_string(),
-                ),
+                SharesError::MetaEncryption("missing EncryptedThresholdMeta".to_string()),
             )?;
             let cipher_info_bytes = ms.attributes.get(&AttrId::ThresholdMetaCipher).ok_or(
-                crate::error::SharesError::MetaEncryption(
-                    "missing ThresholdMetaCipher".to_string(),
-                ),
+                SharesError::MetaEncryption("missing ThresholdMetaCipher".to_string()),
             )?;
-            let cipher_info = ThresholdMetaCipher::decode_body(cipher_info_bytes).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-            })?;
+            let cipher_info = ThresholdMetaCipher::decode_body(cipher_info_bytes)
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
 
-            let meta_key = meta_key.ok_or(crate::error::SharesError::MissingMetaKey)?;
+            let meta_key = meta_key.ok_or(SharesError::MissingMetaKey)?;
 
-            let meta = decrypt_threshold_meta(encrypted, &cipher_info, meta_key).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-            })?;
-            let t = meta
-                .threshold
-                .ok_or(crate::error::SharesError::MetaEncryption(
-                    "threshold not in encrypted metadata".to_string(),
-                ))? as usize;
+            let aad = threshold_meta_aad(
+                ms.codec,
+                ms.attributes
+                    .get(&AttrId::ShareIdentifier)
+                    .map(Vec::as_slice),
+                ThresholdDisclosure::Partial,
+                Some(n),
+            );
+            let meta = decrypt_threshold_meta(encrypted, &cipher_info, meta_key, &aad)
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
+            let t = meta.threshold.ok_or(SharesError::MetaEncryption(
+                "threshold not in encrypted metadata".to_string(),
+            ))? as usize;
             Ok((t, n))
         }
         ThresholdDisclosure::FullConfidential => {
             let encrypted = ms.attributes.get(&AttrId::EncryptedThresholdMeta).ok_or(
-                crate::error::SharesError::MetaEncryption(
-                    "missing EncryptedThresholdMeta".to_string(),
-                ),
+                SharesError::MetaEncryption("missing EncryptedThresholdMeta".to_string()),
             )?;
             let cipher_info_bytes = ms.attributes.get(&AttrId::ThresholdMetaCipher).ok_or(
-                crate::error::SharesError::MetaEncryption(
-                    "missing ThresholdMetaCipher".to_string(),
-                ),
+                SharesError::MetaEncryption("missing ThresholdMetaCipher".to_string()),
             )?;
-            let cipher_info = ThresholdMetaCipher::decode_body(cipher_info_bytes).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-            })?;
+            let cipher_info = ThresholdMetaCipher::decode_body(cipher_info_bytes)
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
 
-            let meta_key = meta_key.ok_or(crate::error::SharesError::MissingMetaKey)?;
+            let meta_key = meta_key.ok_or(SharesError::MissingMetaKey)?;
 
-            let meta = decrypt_threshold_meta(encrypted, &cipher_info, meta_key).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-            })?;
-            let t = meta
-                .threshold
-                .ok_or(crate::error::SharesError::MetaEncryption(
-                    "threshold not in encrypted metadata".to_string(),
-                ))? as usize;
-            let n = meta.limit.ok_or(crate::error::SharesError::MetaEncryption(
+            let aad = threshold_meta_aad(
+                ms.codec,
+                ms.attributes
+                    .get(&AttrId::ShareIdentifier)
+                    .map(Vec::as_slice),
+                ThresholdDisclosure::FullConfidential,
+                None,
+            );
+            let meta = decrypt_threshold_meta(encrypted, &cipher_info, meta_key, &aad)
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
+            let t = meta.threshold.ok_or(SharesError::MetaEncryption(
+                "threshold not in encrypted metadata".to_string(),
+            ))? as usize;
+            let n = meta.limit.ok_or(SharesError::MetaEncryption(
                 "limit not in encrypted metadata".to_string(),
             ))? as usize;
             Ok((t, n))
@@ -470,10 +523,19 @@ pub fn read_threshold_params(
 
 /// Stamp disclosure attributes onto a Multisig's attribute map.
 ///
-/// `meta_key` is the raw 32-byte symmetric key (extracted from a `Multikey` by
+/// `codec` is the signing codec of the container the attributes ride, so the
+/// stamp seals the encrypted metadata under the AAD of that container: the
+/// declared share identifier of the map, the disclosure mode, and, for a
+/// partial disclosure, the plaintext limit attribute. `meta_key` is the raw
+/// 32-byte symmetric key (extracted from a `Multikey` by
 /// the caller); required for Partial/FullConfidential modes.
+///
+/// # Errors
+///
+/// Returns every rejection of the stamp and of the AEAD seal.
 pub fn stamp_disclosure_attrs(
     attributes: &mut std::collections::BTreeMap<AttrId, Vec<u8>>,
+    codec: Codec,
     mode: ThresholdDisclosure,
     threshold: usize,
     limit: usize,
@@ -481,11 +543,28 @@ pub fn stamp_disclosure_attrs(
 ) -> Result<(), Error> {
     use crate::error::SharesError;
 
+    // the metadata carries the threshold and the limit in u16 octets, so a
+    // value above the participant cap rejects instead of truncating: a
+    // truncated claim would read back as another threshold
+    if threshold > MAX_THRESHOLD_PARTICIPANTS {
+        return Err(Error::TooManyParticipants(
+            threshold,
+            MAX_THRESHOLD_PARTICIPANTS,
+        ));
+    }
+    if limit > MAX_THRESHOLD_PARTICIPANTS {
+        return Err(Error::TooManyParticipants(
+            limit,
+            MAX_THRESHOLD_PARTICIPANTS,
+        ));
+    }
+
     attributes.remove(&AttrId::Threshold);
     attributes.remove(&AttrId::Limit);
     attributes.remove(&AttrId::EncryptedThresholdMeta);
     attributes.remove(&AttrId::ThresholdMetaCipher);
     attributes.remove(&AttrId::ThresholdDisclosure);
+    let share_identifier = attributes.get(&AttrId::ShareIdentifier).cloned();
 
     match mode {
         ThresholdDisclosure::Full => {
@@ -502,7 +581,8 @@ pub fn stamp_disclosure_attrs(
             attributes.insert(AttrId::Limit, n_bytes);
 
             let meta = ThresholdMetadata::threshold_only(threshold as u16);
-            let (ciphertext, cipher_info) = encrypt_threshold_meta(&meta, meta_key)
+            let aad = threshold_meta_aad(codec, share_identifier.as_deref(), mode, Some(limit));
+            let (ciphertext, cipher_info) = encrypt_threshold_meta(&meta, meta_key, &aad)
                 .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
             attributes.insert(AttrId::EncryptedThresholdMeta, ciphertext);
             attributes.insert(AttrId::ThresholdMetaCipher, cipher_info.encode_body());
@@ -512,7 +592,8 @@ pub fn stamp_disclosure_attrs(
             let meta_key = meta_key.ok_or(SharesError::MissingMetaKey)?;
 
             let meta = ThresholdMetadata::new(threshold as u16, limit as u16);
-            let (ciphertext, cipher_info) = encrypt_threshold_meta(&meta, meta_key)
+            let aad = threshold_meta_aad(codec, share_identifier.as_deref(), mode, None);
+            let (ciphertext, cipher_info) = encrypt_threshold_meta(&meta, meta_key, &aad)
                 .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
             attributes.insert(AttrId::EncryptedThresholdMeta, ciphertext);
             attributes.insert(AttrId::ThresholdMetaCipher, cipher_info.encode_body());
@@ -551,7 +632,14 @@ impl<'a> crate::views::ThresholdDisclosureView for DisclosureView<'a> {
     ) -> Result<Multisig, Error> {
         let (t, n) = read_threshold_params(self.ms, current_meta_key)?;
         let mut new_ms = self.ms.clone();
-        stamp_disclosure_attrs(&mut new_ms.attributes, target, t, n, meta_key)?;
+        stamp_disclosure_attrs(
+            &mut new_ms.attributes,
+            self.ms.codec,
+            target,
+            t,
+            n,
+            meta_key,
+        )?;
         Ok(new_ms)
     }
 }
@@ -559,7 +647,118 @@ impl<'a> crate::views::ThresholdDisclosureView for DisclosureView<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Builder;
     use std::collections::BTreeMap;
+
+    // MS-02
+
+    /// a metadata cipher body rejects a nonce that is not 12 octets
+    #[test]
+    fn test_cipher_decode_rejects_wrong_nonce_length() {
+        use multi_util::Varuint;
+        for len in [0usize, 11, 13] {
+            let mut body = Varuint(u64::from(Codec::Chacha20Poly1305)).encode_into();
+            body.extend_from_slice(&Varuint(len).encode_into());
+            body.extend_from_slice(&vec![0u8; len]);
+            assert!(
+                ThresholdMetaCipher::decode_body(&body).is_err(),
+                "a nonce of {len} octets decodes"
+            );
+        }
+    }
+
+    // MS-03
+
+    /// `disclosure_mode` rejects bytes that trail the mode code
+    #[test]
+    fn test_disclosure_mode_rejects_trailing_bytes() {
+        let mut mode = ThresholdDisclosure::Partial.encode_into();
+        mode.push(0x00);
+        let ms = Multisig {
+            codec: Codec::Bls12381G1ShareMsig,
+            message: Vec::new(),
+            attributes: BTreeMap::from([(AttrId::ThresholdDisclosure, mode)]),
+        };
+        assert!(disclosure_mode(&ms).is_err());
+    }
+
+    // MS-06
+
+    /// a metadata ciphertext sealed with the retired constant AAD of 4.1.1
+    /// must not decrypt: the stamp seals under the AAD of its container, so
+    /// a body cut from one container decrypts nowhere else
+    #[cfg(feature = "chacha20")]
+    #[test]
+    fn test_meta_decryption_binds_the_container_context() {
+        let key = generate_meta_key();
+        let mut attributes = BTreeMap::new();
+        stamp_disclosure_attrs(
+            &mut attributes,
+            Codec::Bls12381G1ShareMsig,
+            ThresholdDisclosure::Partial,
+            3,
+            5,
+            Some(key.as_slice()),
+        )
+        .unwrap();
+        let ciphertext = attributes
+            .get(&AttrId::EncryptedThresholdMeta)
+            .unwrap()
+            .clone();
+        let cipher_info = ThresholdMetaCipher::decode_body(
+            attributes
+                .get(&AttrId::ThresholdMetaCipher)
+                .unwrap()
+                .as_slice(),
+        )
+        .unwrap();
+        assert!(
+            !ciphertext.is_empty(),
+            "the stamp wrote an encrypted metadata attribute"
+        );
+        assert!(
+            decrypt_threshold_meta(&ciphertext, &cipher_info, key.as_slice(), b"threshold-meta")
+                .is_err(),
+            "the retired constant AAD of 4.1.1 does not open the container-sealed ciphertext"
+        );
+    }
+
+    // MS-07
+
+    /// a threshold or limit above the participant cap rejects, not truncates
+    #[cfg(feature = "chacha20")]
+    #[test]
+    fn test_stamp_disclosure_rejects_values_above_participant_cap() {
+        let key = [7u8; 32];
+        let mut attributes = BTreeMap::new();
+        let stamped = stamp_disclosure_attrs(
+            &mut attributes,
+            Codec::Bls12381G1ShareMsig,
+            ThresholdDisclosure::FullConfidential,
+            700_000,
+            2_000,
+            Some(&key),
+        );
+        assert!(stamped.is_err(), "the stamp truncated instead of rejecting");
+    }
+
+    /// a builder disclosure stamp of a threshold above the participant cap
+    /// refuses to write metadata, so no truncated claim rides the share
+    #[cfg(feature = "chacha20")]
+    #[test]
+    fn test_with_disclosure_rejects_values_above_participant_cap() {
+        let key = [7u8; 32];
+        let stamped = Builder::new(Codec::Bls12381G1ShareMsig).with_disclosure(
+            ThresholdDisclosure::Partial,
+            Some(&key),
+            700_000,
+            2_000,
+        );
+        assert!(
+            stamped.is_err(),
+            "the builder stamp truncated instead of rejecting"
+        );
+    }
 
     /// a partial-disclosure stamp encrypts t, keeps n plaintext, and reads
     /// back with the same key
@@ -570,6 +769,7 @@ mod tests {
         let mut attributes = BTreeMap::new();
         stamp_disclosure_attrs(
             &mut attributes,
+            Codec::Bls12381G1ShareMsig,
             ThresholdDisclosure::Partial,
             3,
             5,
@@ -601,7 +801,14 @@ mod tests {
             ThresholdDisclosure::FullConfidential,
         ] {
             let mut attributes = BTreeMap::new();
-            let result = stamp_disclosure_attrs(&mut attributes, mode, 3, 5, Some(&key));
+            let result = stamp_disclosure_attrs(
+                &mut attributes,
+                Codec::Bls12381G1ShareMsig,
+                mode,
+                3,
+                5,
+                Some(&key),
+            );
             assert!(
                 matches!(
                     result,

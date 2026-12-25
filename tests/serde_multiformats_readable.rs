@@ -252,7 +252,9 @@ fn test_null_multisig_serde_readable() {
 
 #[test]
 fn test_encoded_null_multisig_serde_readable() {
-    let ms: EncodedMultisig = Multisig::null().into();
+    let ms: EncodedMultisig = EncodedMultisig::from_preferred(Multisig::null())
+        // the encoded bytes of the null multisig carry no identity form
+        .expect("the null multisig encodes under the preferred base");
     assert_tokens(&ms.readable(), &[Token::BorrowedStr("fb924000000")]);
 }
 
@@ -281,7 +283,12 @@ fn test_threshold_metadata_serde_readable() {
 
 #[test]
 fn test_threshold_meta_cipher_serde_readable() {
-    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
 
     assert_tokens(
         &cid.readable(),
@@ -293,10 +300,19 @@ fn test_threshold_meta_cipher_serde_readable() {
             Token::BorrowedStr("cipher_codec"),
             Token::U64(53_479),
             Token::BorrowedStr("nonce"),
-            Token::Seq { len: Some(3) },
+            Token::Seq { len: Some(12) },
             Token::U8(0x01),
             Token::U8(0x02),
             Token::U8(0x03),
+            Token::U8(0x04),
+            Token::U8(0x05),
+            Token::U8(0x06),
+            Token::U8(0x07),
+            Token::U8(0x08),
+            Token::U8(0x09),
+            Token::U8(0x0a),
+            Token::U8(0x0b),
+            Token::U8(0x0c),
             Token::SeqEnd,
             Token::StructEnd,
         ],
@@ -390,4 +406,49 @@ fn test_attrid_deserialize_errors() {
     assert_de_tokens_error::<AttrId>(&[Token::String("bogus")], &name_err);
     let code_err = AttrId::try_from(255u8).err().unwrap().to_string();
     assert_de_tokens_error::<AttrId>(&[Token::U8(255)], &code_err);
+}
+
+/// the human-readable serialize of a `Multisig` above the multi-util
+/// encoding cap errors instead of panicking
+///
+/// The serializer maps the wrapped-value cap rejection of `Varbytes` to the
+/// serde error of the serializer: an attribute value over
+/// `multi_util::varbytes::DEFAULT_MAX` carries no wire form in the crate, and the
+/// human-readable form reports the serialize as an `Err` value.
+#[test]
+fn test_human_readable_serialize_rejects_an_attribute_above_the_cap() {
+    let mut ms = Builder::new(Codec::Eddsa)
+        .with_signature_bytes(&[0u8; 64])
+        .try_build()
+        .unwrap();
+    ms.attributes.insert(
+        multi_sig::AttrId::SigData,
+        vec![0u8; multi_util::varbytes::DEFAULT_MAX + 1],
+    );
+
+    let rendered = to_string(&ms);
+    assert!(
+        rendered.is_err(),
+        "the serialize above the attribute cap errors: {rendered:?}"
+    );
+}
+
+/// the human-readable serialize of a `Multisig` whose message is above the
+/// multi-util encoding cap errors instead of panicking
+///
+/// The message carries the same wrapped-value cap as the attributes, so the
+/// same serde error path reports it.
+#[test]
+fn test_human_readable_serialize_rejects_a_message_above_the_cap() {
+    let oversized = vec![0u8; multi_util::varbytes::DEFAULT_MAX + 1];
+    let ms = Builder::new(Codec::Eddsa)
+        .with_message_bytes(&oversized)
+        .try_build()
+        .unwrap();
+
+    let rendered = to_string(&ms);
+    assert!(
+        rendered.is_err(),
+        "the serialize above the message cap errors: {rendered:?}"
+    );
 }

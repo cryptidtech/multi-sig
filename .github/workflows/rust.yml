@@ -7,6 +7,11 @@ on:
     branches: ["master"]
   workflow_dispatch:
 
+# XC-02: least privilege. Every workflow runs with read-only access to
+# the repository contents.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   # The serde traits take exactly one wire form, so the crate cannot build
@@ -17,16 +22,22 @@ env:
   VBARE: --no-default-features --features std,serde,vbare,bls12-381,chacha20,lamport,xmss,deprecated,legacy_chacha20_fallback,wasm
   BOTH_FORMS: --no-default-features --features std,multiformats,vbare,bls12-381,chacha20,lamport,xmss,deprecated,legacy_chacha20_fallback,wasm
 
+# XC-01: every job below runs on a self-hosted runner, so every job
+# carries the fork-PR guard. Forked pull requests never execute on the
+# self-hosted pool.
 jobs:
   msrv:
     name: Verify MSRV (1.99.1)
     runs-on: [self-hosted, linux, x64]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
+      # dtolnay/rust-toolchain 1.99.1
       - name: Install Rust Toolchain (1.99.1)
-        uses: dtolnay/rust-toolchain@1.99.1
+        uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c
 
       - name: Check
         run: |
@@ -45,13 +56,16 @@ jobs:
             rust: stable
             run-tests: true
     runs-on: [self-hosted, linux, x64]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
+      # dtolnay/rust-toolchain stable
       - name: Install Rust Toolchain
         if: matrix.run-tests
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
           components: rustfmt, clippy
 
@@ -102,22 +116,23 @@ jobs:
             rust: stable
             run-tests: true
     runs-on: [self-hosted, macos, arm64]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
+      # dtolnay/rust-toolchain stable
       - name: Install Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
           targets: ${{ matrix.target }}
           components: rustfmt, clippy
 
       - name: Check Code Format
-        if: matrix.run-tests
         run: cargo fmt --all -- --check
 
       - name: Code Lint
-        if: matrix.run-tests
         run: |
           cargo +${{ matrix.rust }} clippy --all-targets $MULTIFORMATS --target ${{ matrix.target }} -- -D warnings
           cargo +${{ matrix.rust }} clippy --all-targets $VBARE --target ${{ matrix.target }} -- -D warnings
@@ -132,29 +147,29 @@ jobs:
       # tests/serde_multiformats_binary.rs and
       # tests/serde_multiformats_readable.rs.
       - name: Run tests (multiformats)
-        if: matrix.run-tests
         run: cargo +${{ matrix.rust }} test --verbose $MULTIFORMATS --target ${{ matrix.target }}
 
       # The vbare build runs the one serde pass of the sealed form,
       # tests/serde_vbare.rs.
       - name: Run tests (vbare)
-        if: matrix.run-tests
         run: cargo +${{ matrix.rust }} test --verbose $VBARE --target ${{ matrix.target }}
 
       - name: Run tests (both forms, no serde)
-        if: matrix.run-tests
         run: cargo +${{ matrix.rust }} test --verbose $BOTH_FORMS --test cross_form_tests --target ${{ matrix.target }}
 
   audit:
     needs: [build_linux, build_macos]
     name: Security Audit
     runs-on: [self-hosted, linux, x64]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
+      # dtolnay/rust-toolchain stable
       - name: Install Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
 
       - name: Install cargo-audit
         run: command -v cargo-audit >/dev/null 2>&1 || cargo install cargo-audit
@@ -172,12 +187,15 @@ jobs:
     needs: [build_linux, build_macos]
     name: PQC Profile
     runs-on: [self-hosted, linux, x64]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
+      # dtolnay/rust-toolchain stable
       - name: Install Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
           components: rustfmt, clippy
 

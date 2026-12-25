@@ -16,8 +16,8 @@
 
 use crate::ms::encode_varbytes_into;
 use crate::{
-    AttrId, AttrView, Builder, ConvView, DataView, Error, Multisig, ThresholdAttrView,
-    ThresholdView,
+    AttrId, AttrView, Builder, ConvView, DataView, Error, MAX_THRESHOLD_PARTICIPANTS, Multisig,
+    ThresholdAttrView, ThresholdView,
     error::{AttributesError, SharesError},
     views::{
         ThresholdDisclosure,
@@ -156,12 +156,34 @@ fn encode_shares(blobs: &[Vec<u8>]) -> Vec<u8> {
 fn decode_shares(data: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
     let (count, mut ptr) =
         Varuint::<usize>::try_decode_from(data).map_err(|_| SharesError::MissingShareData)?;
-    let mut out = Vec::with_capacity(*count);
+    // bound the count at the participant cap before any work on the list
+    if *count > MAX_THRESHOLD_PARTICIPANTS {
+        return Err(Error::TooManyParticipants(
+            MAX_THRESHOLD_PARTICIPANTS,
+            *count,
+        ));
+    }
+    // every blob costs at least one length octet, so the remaining data
+    // bounds the useful capacity of the list
+    let mut out = Vec::with_capacity((*count).min(ptr.len()));
     for _ in 0..*count {
         let (blob, rest) =
             Varbytes::try_decode_from(ptr).map_err(|_| SharesError::MissingShareData)?;
         out.push(blob.to_inner());
         ptr = rest;
+    }
+    if !ptr.is_empty() {
+        return Err(multi_util::Error::TrailingData {
+            consumed: data.len() - ptr.len(),
+            remaining: ptr.len(),
+        }
+        .into());
+    }
+    // a share list carries each blob at most once
+    for (index, blob) in out.iter().enumerate() {
+        if out[..index].contains(blob) {
+            return Err(SharesError::DuplicateShare.into());
+        }
     }
     Ok(out)
 }
@@ -275,17 +297,39 @@ impl<'a> ThresholdView for View<'a> {
         if share.codec() != share_codec {
             return Err(SharesError::ShareTypeMismatch.into());
         }
+        // the accumulator takes the share of its own message; a share that
+        // carries no message rides the accumulator's message (a Lamport
+        // share blob signs the message, while it carries none itself)
+        if !share.message.is_empty() && share.message != self.ms.message {
+            return Err(SharesError::MessageMismatch.into());
+        }
         let blob = dispatch_data_view(share)?.sig_bytes()?;
         let blobs = accumulated(self.ms)?;
+        // detect a duplicate share blob
+        if blobs.contains(&blob) {
+            return Err(SharesError::DuplicateShare.into());
+        }
+        // the accumulator keeps its declared limit on the share count, and
+        // a bare accumulator stays within the participant cap
+        if blobs.len() >= self.limit().ok().unwrap_or(MAX_THRESHOLD_PARTICIPANTS) {
+            return Err(SharesError::TooManyShares.into());
+        }
         let expected = accumulator_depth(self.ms, &blobs)?;
         let depth = check_share_depth(expected, &blob)?;
         let mut blobs = blobs;
         blobs.push(blob);
-        Builder::new(self.ms.codec)
+        let mut builder = Builder::new(self.ms.codec)
             .with_message_bytes(&self.ms.message.as_slice())
-            .with_threshold_data(&encode_shares(&blobs))
-            .with_depth(depth)
-            .try_build()
+            .with_threshold_data(&encode_shares(&blobs));
+        // the declared threshold and limit of the accumulator ride every
+        // accumulated share
+        if let Ok(declared) = self.threshold() {
+            builder = builder.with_threshold(declared);
+        }
+        if let Ok(declared) = self.limit() {
+            builder = builder.with_limit(declared);
+        }
+        builder.with_depth(depth).try_build()
     }
 
     /// Merkle-Lamport shares do not use encrypted threshold params; delegate
@@ -346,6 +390,109 @@ mod tests {
         let enc = encode_shares(&blobs);
         assert_eq!(decode_shares(&enc).unwrap(), blobs);
         assert!(decode_shares(&[9, 9]).is_err());
+    }
+
+    /// MS-01: a share-list decode rejects a count above the participant cap
+    #[test]
+    fn test_decode_shares_rejects_count_above_participant_cap() {
+        let blobs = vec![Vec::new(); MAX_THRESHOLD_PARTICIPANTS + 1];
+        let enc = encode_shares(&blobs);
+        assert!(decode_shares(&enc).is_err());
+    }
+
+    /// MS-01: a share-list decode rejects bytes that trail the last blob
+    #[test]
+    fn test_decode_shares_rejects_trailing_bytes() {
+        let mut enc = encode_shares(&[vec![1u8, 2], vec![3]]);
+        enc.push(0xff);
+        assert!(decode_shares(&enc).is_err());
+    }
+
+    /// MS-05: a share-list decode rejects the same blob twice
+    #[test]
+    fn test_decode_shares_rejects_duplicate_blobs() {
+        let enc = encode_shares(&[vec![1u8, 2], vec![1u8, 2]]);
+        assert!(decode_shares(&enc).is_err());
+    }
+
+    /// MS-05: the accumulator rejects the same share twice
+    #[test]
+    #[cfg(not(feature = "pqc"))]
+    fn test_accumulator_rejects_duplicate_share() {
+        let acc = Builder::new(Codec::LamportMerkleSha3256Sig)
+            .with_message_bytes(b"the message")
+            .with_depth(1)
+            .try_build()
+            .unwrap();
+        let next = ViewBuilder::new(&acc)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"same blob"))
+            .unwrap();
+        let second = ViewBuilder::new(&next)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"same blob"));
+        assert!(second.is_err());
+    }
+
+    /// MS-05: the accumulator rejects a share that signs another message
+    #[test]
+    #[cfg(not(feature = "pqc"))]
+    fn test_accumulator_rejects_foreign_message() {
+        let acc = Builder::new(Codec::LamportMerkleSha3256Sig)
+            .with_message_bytes(b"the message")
+            .with_depth(1)
+            .try_build()
+            .unwrap();
+        let mut share = share_of(b"the blob");
+        share.message = b"another message".to_vec();
+        let added = ViewBuilder::new(&acc)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share);
+        assert!(added.is_err());
+    }
+
+    /// MS-05: the accumulator enforces its declared limit on the share count
+    #[test]
+    #[cfg(not(feature = "pqc"))]
+    fn test_accumulator_enforces_declared_limit() {
+        let acc = Builder::new(Codec::LamportMerkleSha3256Sig)
+            .with_message_bytes(b"the message")
+            .with_threshold(1)
+            .with_limit(1)
+            .with_depth(1)
+            .try_build()
+            .unwrap();
+        let next = ViewBuilder::new(&acc)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"the first blob"))
+            .unwrap();
+        let second = ViewBuilder::new(&next)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"the second blob"));
+        assert!(second.is_err());
+    }
+
+    /// One Lamport-Merkle share of the test blob, at depth 1
+    #[cfg(not(feature = "pqc"))]
+    fn share_of(blob: &[u8]) -> Multisig {
+        let mut share = Vec::with_capacity(blob.len() + 1);
+        share.push(1);
+        share.extend_from_slice(blob);
+        Builder::new(Codec::LamportMerkleSha3256SigShare)
+            .with_signature_bytes(&share)
+            .with_depth(1)
+            .try_build()
+            .unwrap()
     }
 
     /// A real 2-of-3 threshold tree over BLAKE3-512 (the 64-octet XOF

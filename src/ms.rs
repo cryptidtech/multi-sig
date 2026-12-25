@@ -305,6 +305,34 @@ pub type EncodedMultisig = BaseEncoded<Multisig>;
 /// The multisig attributes type
 pub type Attributes = BTreeMap<AttrId, Vec<u8>>;
 
+/// Validate an assembled attribute map against the decode caps
+///
+/// Every reader that assembles `Attributes` from a decode form calls this
+/// before it returns the value: the map carries at most [`MAX_ATTRIBUTES`]
+/// entries and at most [`MAX_DECODED_SIZE`] octets of attribute value in
+/// total, so a crafted body cannot ride an unbounded allocation or past
+/// the caps the wire decoder enforces.
+///
+/// # Errors
+///
+/// Returns a count above [`MAX_ATTRIBUTES`] and a total above
+/// [`MAX_DECODED_SIZE`].
+pub(crate) fn validate_attributes(attributes: &Attributes) -> Result<(), Error> {
+    if attributes.len() > MAX_ATTRIBUTES {
+        return Err(Error::TooManyAttributes(attributes.len(), MAX_ATTRIBUTES));
+    }
+    let total = attributes
+        .values()
+        .fold(0usize, |acc, value| acc.saturating_add(value.len()));
+    if total > MAX_DECODED_SIZE {
+        return Err(Error::InputTooLarge {
+            claimed: total,
+            max: MAX_DECODED_SIZE,
+        });
+    }
+    Ok(())
+}
+
 /// The multisig structure
 #[derive(Clone, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Multisig {
@@ -404,11 +432,29 @@ pub(crate) fn codec_from_attr_bytes(bytes: &[u8]) -> Result<Codec, Error> {
     Codec::try_from(code).map_err(Error::Multicodec)
 }
 
+/// The bytes that trail the last field of a strict decoder reject
+///
+/// A whole-value decode (`TryFrom`) carries no stream after the value, so
+/// the reader rejects the bytes a `TryDecodeFrom` prefix decoder returns
+/// as unread.
+pub(crate) fn reject_trailing(consumed: usize, rest: &[u8]) -> Result<(), Error> {
+    if rest.is_empty() {
+        Ok(())
+    } else {
+        Err(multi_util::Error::TrailingData {
+            consumed: consumed - rest.len(),
+            remaining: rest.len(),
+        }
+        .into())
+    }
+}
+
 impl<'a> TryFrom<&'a [u8]> for Multisig {
     type Error = Error;
 
     fn try_from(s: &'a [u8]) -> Result<Self, Self::Error> {
-        let (ms, _) = Self::try_decode_from(s)?;
+        let (ms, rest) = Self::try_decode_from(s)?;
+        reject_trailing(s.len(), rest)?;
         Ok(ms)
     }
 }
@@ -479,6 +525,9 @@ impl<'a> TryDecodeFrom<'a> for Multisig {
                 (attributes, p)
             }
         };
+        // the assembler of the map runs the shared decode caps a reader
+        // enforces on every decode form
+        validate_attributes(&attributes)?;
         Ok((
             Self {
                 codec,
@@ -501,6 +550,30 @@ impl Null for Multisig {
 }
 
 impl Multisig {
+    /// Decode a multisig from the multiformats wire form under a codec
+    /// allow-list
+    ///
+    /// The decoders of the crate accept a body in every signature codec the
+    /// codec table knows; the crate carries no global algorithm policy,
+    /// because the policy belongs to the verifier that runs it. A consumer
+    /// that must restrict the signature codecs it accepts decodes here: the
+    /// function rejects every wire form whose signing codec is outside
+    /// `allowed` with [`Error::UnsupportedAlgorithm`] and otherwise behaves
+    /// like `TryFrom<&[u8]>` (which rejects the bytes that trail the value).
+    ///
+    /// # Errors
+    ///
+    /// Returns every rejection of the wire decode and
+    /// [`Error::UnsupportedAlgorithm`] when the signing codec is not in the
+    /// allow-list.
+    pub fn try_decode_allowed(bytes: &[u8], allowed: &[Codec]) -> Result<Self, Error> {
+        let ms = Self::try_from(bytes)?;
+        if !allowed.contains(&ms.codec) {
+            return Err(Error::UnsupportedAlgorithm(ms.codec.to_string()));
+        }
+        Ok(ms)
+    }
+
     /// Reads the [`AttrId::SigIndex`] attribute, decoding it as a u32 big-endian.
     /// Used by XMSS stateful signatures to track the consumed leaf index.
     pub fn sig_index(&self) -> Option<u32> {
@@ -791,25 +864,32 @@ impl Builder {
     ///
     /// In Full mode, t and n are plaintext. In Partial/FullConfidential,
     /// `meta_key` is required.
+    ///
+    /// # Errors
+    ///
+    /// Returns every rejection of the stamp: a threshold or limit above
+    /// the participant cap, a missing meta key for an encrypted mode, and
+    /// an AEAD seal failure.
     pub fn with_disclosure(
         self,
         mode: ThresholdDisclosure,
         meta_key: Option<&[u8]>,
         threshold: usize,
         limit: usize,
-    ) -> Self {
+    ) -> Result<Self, Error> {
         let mut attributes = self.attributes.unwrap_or_default();
-        let _ = threshold_meta::stamp_disclosure_attrs(
+        threshold_meta::stamp_disclosure_attrs(
             &mut attributes,
+            self.codec,
             mode,
             threshold,
             limit,
             meta_key,
-        );
-        Self {
+        )?;
+        Ok(Self {
             attributes: Some(attributes),
             ..self
-        }
+        })
     }
 
     /// add a signature share
@@ -822,11 +902,15 @@ impl Builder {
 
     /// build a base encoded varsig
     pub fn try_build_encoded(self) -> Result<EncodedMultisig, Error> {
-        Ok(BaseEncoded::new(
+        BaseEncoded::new(
             self.base_encoding
                 .unwrap_or_else(Multisig::preferred_encoding),
             self.try_build()?,
-        ))
+        )
+        // the multi-util 4 encoder carries every rejection through its
+        // own error type; a caller of the builder sees the crate error
+        .map_err(multi_util::Error::from)
+        .map_err(Error::from)
     }
 
     /// try to build it
@@ -921,6 +1005,30 @@ mod tests {
             .unwrap();
         let v: Vec<u8> = ms.clone().into();
         assert_eq!(ms, Multisig::try_from(v.as_slice()).unwrap());
+    }
+
+    // MS-09: an allow-listed decode rejects a signing codec outside the list
+    #[test]
+    fn test_try_decode_allowed_rejects_a_codec_outside_the_list() {
+        let ms = Builder::new(Codec::EddsaMsig)
+            .with_signature_bytes(&[0u8; 64])
+            .try_build()
+            .unwrap();
+        let encoded: Vec<u8> = (&ms).into();
+
+        let allowed = Multisig::try_decode_allowed(&encoded, &[Codec::EddsaMsig]).unwrap();
+        assert_eq!(allowed, ms);
+
+        let rejected = Multisig::try_decode_allowed(&encoded, &[Codec::Es256KMsig]);
+        assert!(
+            matches!(rejected, Err(Error::UnsupportedAlgorithm(_))),
+            "the decode outside the allow-list rejected: {rejected:?}"
+        );
+        // the strict decode of the allow-list carries the trailing reject
+        let mut trailing_bytes: Vec<u8> = (&ms).into();
+        trailing_bytes.push(0xff);
+        let trailing = Multisig::try_decode_allowed(&trailing_bytes, &[Codec::EddsaMsig]);
+        assert!(trailing.is_err());
     }
 
     #[cfg(not(feature = "pqc"))]
@@ -1153,7 +1261,7 @@ mod tests {
         bad.extend(sigil_bytes); // sigil
         let codec_bytes: Vec<u8> = Codec::EddsaMsig.code().encode_into();
         bad.extend(codec_bytes); // codec
-        let msg = Varbytes::new(Vec::new());
+        let msg = Varbytes::try_new(Vec::new()).expect("an empty message is within the cap");
         bad.extend(msg.encode_into()); // empty message
         bad.extend(Varuint(MAX_ATTRIBUTES + 1).encode_into()); // too many attrs
 

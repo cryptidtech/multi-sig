@@ -184,6 +184,17 @@ pub enum SharesError {
     /// Duplicate share identifier
     #[error("Duplicate share identifier")]
     DuplicateShare,
+    /// Share signs another message than the accumulator
+    #[error("Share and accumulator sign different messages")]
+    MessageMismatch,
+    /// Share payload encoding differs from the accumulator
+    #[error("Payload encoding mismatch: expected {expected}, found {found}")]
+    PayloadEncodingMismatch {
+        /// Expected payload encoding code
+        expected: u64,
+        /// Found payload encoding code
+        found: u64,
+    },
     /// Invalid or corrupted threshold data
     #[error("Invalid threshold data: {0}")]
     InvalidThresholdData(String),

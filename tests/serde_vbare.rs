@@ -95,12 +95,18 @@ fn test_threshold_metadata_serde_sealed() {
 
 #[test]
 fn test_threshold_meta_cipher_serde_sealed() {
-    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
 
     assert_tokens(
         &cid.compact(),
         &[Token::BorrowedBytes(&[
-            0x01, 0x00, 0xe7, 0xa1, 0x03, 0x03, 0x01, 0x02, 0x03,
+            0x01, 0x00, 0xe7, 0xa1, 0x03, 0x0c, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+            0x09, 0x0a, 0x0b, 0x0c,
         ])],
     );
 }
@@ -121,26 +127,31 @@ fn test_threshold_disclosure_serde_sealed() {
 #[test]
 fn test_sealed_body_wraps_payload_attrs() {
     let mut ms = Builder::new(Codec::Eddsa).try_build().unwrap();
-    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
     ms.attributes
         .insert(multi_sig::AttrId::ThresholdMetaCipher, cid.encode_body());
 
     // the outer wire of this build wraps the payload attribute sealed
     assert_eq!(
         Vec::from(&ms),
-        hex::decode("b924eda103000109090100e7a10303010203").unwrap(),
+        hex::decode("b924eda103000109120100e7a1030c0102030405060708090a0b0c").unwrap(),
         "the wire carries the cipher attribute in the sealed VBARE payload form"
     );
 
     // the sealed message carries every payload attribute sealed
     assert_eq!(
-        ms.seal(),
-        hex::decode("0100eda103000109090100e7a10303010203").unwrap(),
+        ms.seal().expect("the multisig seals"),
+        hex::decode("0100eda103000109120100e7a1030c0102030405060708090a0b0c").unwrap(),
         "the sealed message carries the cipher attribute in the sealed VBARE payload form"
     );
 
     // the attribute reads back as the BARE body
-    let opened = Multisig::open(&ms.seal()).unwrap();
+    let opened = Multisig::open(&ms.seal().expect("the multisig seals")).unwrap();
     assert_eq!(
         opened
             .attributes
@@ -158,11 +169,11 @@ fn test_sealed_body_keeps_ciphertext_attr_plain() {
         .insert(multi_sig::AttrId::EncryptedThresholdMeta, vec![0xde, 0xad]);
 
     assert_eq!(
-        ms.seal(),
+        ms.seal().expect("the multisig seals"),
         hex::decode("0100eda10300010802dead").unwrap(),
         "the sealed message carries the ciphertext attribute as the plain bytes"
     );
-    let opened = Multisig::open(&ms.seal()).unwrap();
+    let opened = Multisig::open(&ms.seal().expect("the multisig seals")).unwrap();
     assert_eq!(
         opened
             .attributes
@@ -218,7 +229,12 @@ fn test_threshold_payload_serde_postcard() {
     let v = to_stdvec(&meta1).unwrap();
     assert_eq!(meta1, from_bytes::<ThresholdMetadata>(&v).unwrap());
 
-    let cid1 = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid1 = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
     let v = to_stdvec(&cid1).unwrap();
     assert_eq!(cid1, from_bytes::<ThresholdMetaCipher>(&v).unwrap());
 
