@@ -229,6 +229,9 @@ pub(crate) mod domain_body {
                 return Err(rejection("a duplicate attribute code"));
             }
         }
+        // the assembler of the map runs the shared decode caps a reader
+        // enforces on every decode form
+        crate::ms::validate_attributes(&attributes).map_err(|e| rejection(&e.to_string()))?;
 
         Ok(Multisig {
             codec,

@@ -305,6 +305,34 @@ pub type EncodedMultisig = BaseEncoded<Multisig>;
 /// The multisig attributes type
 pub type Attributes = BTreeMap<AttrId, Vec<u8>>;
 
+/// Validate an assembled attribute map against the decode caps
+///
+/// Every reader that assembles `Attributes` from a decode form calls this
+/// before it returns the value: the map carries at most [`MAX_ATTRIBUTES`]
+/// entries and at most [`MAX_DECODED_SIZE`] octets of attribute value in
+/// total, so a crafted body cannot ride an unbounded allocation or past
+/// the caps the wire decoder enforces.
+///
+/// # Errors
+///
+/// Returns a count above [`MAX_ATTRIBUTES`] and a total above
+/// [`MAX_DECODED_SIZE`].
+pub(crate) fn validate_attributes(attributes: &Attributes) -> Result<(), Error> {
+    if attributes.len() > MAX_ATTRIBUTES {
+        return Err(Error::TooManyAttributes(attributes.len(), MAX_ATTRIBUTES));
+    }
+    let total = attributes
+        .values()
+        .fold(0usize, |acc, value| acc.saturating_add(value.len()));
+    if total > MAX_DECODED_SIZE {
+        return Err(Error::InputTooLarge {
+            claimed: total,
+            max: MAX_DECODED_SIZE,
+        });
+    }
+    Ok(())
+}
+
 /// The multisig structure
 #[derive(Clone, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Multisig {
@@ -497,6 +525,9 @@ impl<'a> TryDecodeFrom<'a> for Multisig {
                 (attributes, p)
             }
         };
+        // the assembler of the map runs the shared decode caps a reader
+        // enforces on every decode form
+        validate_attributes(&attributes)?;
         Ok((
             Self {
                 codec,

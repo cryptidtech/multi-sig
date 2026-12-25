@@ -140,6 +140,9 @@ impl<'de> Deserialize<'de> for Multisig {
                 let codec = codec.ok_or_else(|| Error::missing_field("codec"))?;
                 let message = message.ok_or_else(|| Error::missing_field("message"))?;
                 let attributes = attributes.ok_or_else(|| Error::missing_field("attributes"))?;
+                // the assembler of the map runs the shared decode caps a
+                // reader enforces on every decode form
+                crate::ms::validate_attributes(&attributes).map_err(Error::custom)?;
 
                 Ok(Self::Value {
                     codec,
