@@ -135,7 +135,8 @@ impl<'a> TryFrom<&'a [u8]> for SchemeTypeId {
     type Error = Error;
 
     fn try_from(bytes: &'a [u8]) -> Result<Self, Self::Error> {
-        let (id, _) = Self::try_decode_from(bytes)?;
+        let (id, rest) = Self::try_decode_from(bytes)?;
+        crate::ms::reject_trailing(bytes.len(), rest)?;
         Ok(id)
     }
 }
@@ -200,7 +201,8 @@ impl<'a> TryFrom<&'a [u8]> for SigCombined {
     type Error = Error;
 
     fn try_from(bytes: &'a [u8]) -> Result<Self, Self::Error> {
-        let (sig, _) = Self::try_decode_from(bytes)?;
+        let (sig, rest) = Self::try_decode_from(bytes)?;
+        crate::ms::reject_trailing(bytes.len(), rest)?;
         Ok(sig)
     }
 }
@@ -253,7 +255,8 @@ impl<'a> TryFrom<&'a [u8]> for SigShare {
     type Error = Error;
 
     fn try_from(bytes: &'a [u8]) -> Result<Self, Self::Error> {
-        let (share, _) = Self::try_decode_from(bytes)?;
+        let (share, rest) = Self::try_decode_from(bytes)?;
+        crate::ms::reject_trailing(bytes.len(), rest)?;
         Ok(share)
     }
 }
@@ -321,7 +324,8 @@ impl<'a> TryFrom<&'a [u8]> for ThresholdData {
     type Error = Error;
 
     fn try_from(bytes: &'a [u8]) -> Result<Self, Self::Error> {
-        let (tdata, _) = Self::try_decode_from(bytes)?;
+        let (tdata, rest) = Self::try_decode_from(bytes)?;
+        crate::ms::reject_trailing(bytes.len(), rest)?;
         Ok(tdata)
     }
 }

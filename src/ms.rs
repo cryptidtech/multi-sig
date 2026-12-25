@@ -404,11 +404,29 @@ pub(crate) fn codec_from_attr_bytes(bytes: &[u8]) -> Result<Codec, Error> {
     Codec::try_from(code).map_err(Error::Multicodec)
 }
 
+/// The bytes that trail the last field of a strict decoder reject
+///
+/// A whole-value decode (`TryFrom`) carries no stream after the value, so
+/// the reader rejects the bytes a `TryDecodeFrom` prefix decoder returns
+/// as unread.
+pub(crate) fn reject_trailing(consumed: usize, rest: &[u8]) -> Result<(), Error> {
+    if rest.is_empty() {
+        Ok(())
+    } else {
+        Err(multi_util::Error::TrailingData {
+            consumed: consumed - rest.len(),
+            remaining: rest.len(),
+        }
+        .into())
+    }
+}
+
 impl<'a> TryFrom<&'a [u8]> for Multisig {
     type Error = Error;
 
     fn try_from(s: &'a [u8]) -> Result<Self, Self::Error> {
-        let (ms, _) = Self::try_decode_from(s)?;
+        let (ms, rest) = Self::try_decode_from(s)?;
+        reject_trailing(s.len(), rest)?;
         Ok(ms)
     }
 }

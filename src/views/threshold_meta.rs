@@ -368,7 +368,9 @@ fn decrypt_threshold_meta(
 pub fn disclosure_mode(ms: &Multisig) -> Result<ThresholdDisclosure, Error> {
     match ms.attributes.get(&AttrId::ThresholdDisclosure) {
         Some(v) => {
-            let (mode, _) = ThresholdDisclosure::try_decode_from(v.as_slice())
+            let (mode, rest) = ThresholdDisclosure::try_decode_from(v.as_slice())
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
+            crate::ms::reject_trailing(v.len(), rest)
                 .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
             Ok(mode)
         }
