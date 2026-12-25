@@ -559,7 +559,108 @@ impl<'a> crate::views::ThresholdDisclosureView for DisclosureView<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Builder;
     use std::collections::BTreeMap;
+
+    // MS-02
+
+    /// a metadata cipher body rejects a nonce that is not 12 octets
+    #[test]
+    fn test_cipher_decode_rejects_wrong_nonce_length() {
+        use multi_util::Varuint;
+        for len in [0usize, 11, 13] {
+            let mut body = Varuint(u64::from(Codec::Chacha20Poly1305)).encode_into();
+            body.extend_from_slice(&Varuint(len).encode_into());
+            body.extend_from_slice(&vec![0u8; len]);
+            assert!(
+                ThresholdMetaCipher::decode_body(&body).is_err(),
+                "a nonce of {len} octets decodes"
+            );
+        }
+    }
+
+    // MS-03
+
+    /// `disclosure_mode` rejects bytes that trail the mode code
+    #[test]
+    fn test_disclosure_mode_rejects_trailing_bytes() {
+        let mut mode = ThresholdDisclosure::Partial.encode_into();
+        mode.push(0x00);
+        let ms = Multisig {
+            codec: Codec::Bls12381G1ShareMsig,
+            message: Vec::new(),
+            attributes: BTreeMap::from([(AttrId::ThresholdDisclosure, mode)]),
+        };
+        assert!(disclosure_mode(&ms).is_err());
+    }
+
+    // MS-06
+
+    /// a metadata ciphertext sealed with the retired constant AAD of 4.1.1
+    /// must not decrypt: the stamp seals under the AAD of its container, so
+    /// a body cut from one container decrypts nowhere else
+    #[cfg(feature = "chacha20")]
+    #[test]
+    fn test_meta_decryption_binds_the_container_context() {
+        let key = generate_meta_key();
+        let mut attributes = BTreeMap::new();
+        stamp_disclosure_attrs(
+            &mut attributes,
+            ThresholdDisclosure::Partial,
+            3,
+            5,
+            Some(key.as_slice()),
+        )
+        .unwrap();
+        let ciphertext = attributes
+            .get(&AttrId::EncryptedThresholdMeta)
+            .unwrap()
+            .clone();
+        let cipher_info = ThresholdMetaCipher::decode_body(
+            attributes
+                .get(&AttrId::ThresholdMetaCipher)
+                .unwrap()
+                .as_slice(),
+        )
+        .unwrap();
+        assert!(
+            !ciphertext.is_empty(),
+            "the stamp wrote an encrypted metadata attribute"
+        );
+        assert!(decrypt_threshold_meta(&ciphertext, &cipher_info, key.as_slice()).is_err());
+    }
+
+    // MS-07
+
+    /// a threshold or limit above the participant cap rejects, not truncates
+    #[cfg(feature = "chacha20")]
+    #[test]
+    fn test_stamp_disclosure_rejects_values_above_participant_cap() {
+        let key = [7u8; 32];
+        let mut attributes = BTreeMap::new();
+        let stamped = stamp_disclosure_attrs(
+            &mut attributes,
+            ThresholdDisclosure::FullConfidential,
+            700_000,
+            2_000,
+            Some(&key),
+        );
+        assert!(stamped.is_err(), "the stamp truncated instead of rejecting");
+    }
+
+    /// a disclosure stamp of a threshold above the participant cap refuses
+    /// to write metadata, so no truncated claim rides the share
+    #[cfg(feature = "chacha20")]
+    #[test]
+    fn test_with_disclosure_rejects_values_above_participant_cap() {
+        let key = [7u8; 32];
+        let ms = Builder::new(Codec::Bls12381G1ShareMsig)
+            .with_disclosure(ThresholdDisclosure::Partial, Some(&key), 700_000, 2_000)
+            .with_signature_bytes(&[7u8; 48])
+            .try_build()
+            .unwrap();
+        assert!(read_threshold_params(&ms, Some(&key)).is_err());
+    }
 
     /// a partial-disclosure stamp encrypts t, keeps n plaintext, and reads
     /// back with the same key

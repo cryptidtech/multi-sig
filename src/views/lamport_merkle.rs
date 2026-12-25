@@ -348,6 +348,105 @@ mod tests {
         assert!(decode_shares(&[9, 9]).is_err());
     }
 
+    /// MS-01: a share-list decode rejects a count above the participant cap
+    #[test]
+    fn test_decode_shares_rejects_count_above_participant_cap() {
+        let blobs = vec![Vec::new(); crate::MAX_THRESHOLD_PARTICIPANTS + 1];
+        let enc = encode_shares(&blobs);
+        assert!(decode_shares(&enc).is_err());
+    }
+
+    /// MS-01: a share-list decode rejects bytes that trail the last blob
+    #[test]
+    fn test_decode_shares_rejects_trailing_bytes() {
+        let mut enc = encode_shares(&[vec![1u8, 2], vec![3]]);
+        enc.push(0xff);
+        assert!(decode_shares(&enc).is_err());
+    }
+
+    /// MS-05: a share-list decode rejects the same blob twice
+    #[test]
+    fn test_decode_shares_rejects_duplicate_blobs() {
+        let enc = encode_shares(&[vec![1u8, 2], vec![1u8, 2]]);
+        assert!(decode_shares(&enc).is_err());
+    }
+
+    /// MS-05: the accumulator rejects the same share twice
+    #[test]
+    fn test_accumulator_rejects_duplicate_share() {
+        let acc = Builder::new(Codec::LamportMerkleSha3256Sig)
+            .with_message_bytes(b"the message")
+            .with_depth(1)
+            .try_build()
+            .unwrap();
+        let next = ViewBuilder::new(&acc)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"same blob"))
+            .unwrap();
+        let second = ViewBuilder::new(&next)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"same blob"));
+        assert!(second.is_err());
+    }
+
+    /// MS-05: the accumulator rejects a share that signs another message
+    #[test]
+    fn test_accumulator_rejects_foreign_message() {
+        let acc = Builder::new(Codec::LamportMerkleSha3256Sig)
+            .with_message_bytes(b"the message")
+            .with_depth(1)
+            .try_build()
+            .unwrap();
+        let mut share = share_of(b"the blob");
+        share.message = b"another message".to_vec();
+        let added = ViewBuilder::new(&acc)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share);
+        assert!(added.is_err());
+    }
+
+    /// MS-05: the accumulator enforces its declared limit on the share count
+    #[test]
+    fn test_accumulator_enforces_declared_limit() {
+        let acc = Builder::new(Codec::LamportMerkleSha3256Sig)
+            .with_message_bytes(b"the message")
+            .with_threshold(1)
+            .with_limit(1)
+            .with_depth(1)
+            .try_build()
+            .unwrap();
+        let next = ViewBuilder::new(&acc)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"the first blob"))
+            .unwrap();
+        let second = ViewBuilder::new(&next)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"the second blob"));
+        assert!(second.is_err());
+    }
+
+    /// One Lamport-Merkle share of the test blob, at depth 1
+    fn share_of(blob: &[u8]) -> Multisig {
+        let mut share = Vec::with_capacity(blob.len() + 1);
+        share.push(1);
+        share.extend_from_slice(blob);
+        Builder::new(Codec::LamportMerkleSha3256SigShare)
+            .with_signature_bytes(&share)
+            .with_depth(1)
+            .try_build()
+            .unwrap()
+    }
+
     /// A real 2-of-3 threshold tree over BLAKE3-512 (the 64-octet XOF
     /// squeeze): the new row runs the share flow in place of the SHA-2 row,
     /// under the default build and under `pqc` alike.

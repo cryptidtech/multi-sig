@@ -1054,3 +1054,52 @@ mod scheme_type_id_tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod try_decode_tests {
+    use super::*;
+
+    /// MS-03: `SigShare::try_from` rejects bytes behind the share
+    #[test]
+    fn test_sig_share_try_from_rejects_trailing_bytes() {
+        let wire = Vec::from(valid_share());
+        let mut trailing = wire.clone();
+        trailing.push(0xaa);
+        assert!(SigShare::try_from(trailing.as_slice()).is_err());
+    }
+
+    /// MS-03: `SigCombined::try_from` rejects bytes behind the signature
+    #[test]
+    fn test_sig_combined_try_from_rejects_trailing_bytes() {
+        let wire = Vec::from(SigCombined(SchemeTypeId::Basic, vec![7u8; 48]));
+        let mut trailing = wire.clone();
+        trailing.push(0xaa);
+        assert!(SigCombined::try_from(trailing.as_slice()).is_err());
+    }
+
+    /// MS-03: `SigCombined::try_from` rejects bytes behind the scheme
+    #[test]
+    fn test_scheme_type_id_try_from_rejects_trailing_bytes() {
+        let wire = Vec::from(SchemeTypeId::Basic);
+        let mut trailing = wire.clone();
+        trailing.push(0xaa);
+        assert!(SchemeTypeId::try_from(trailing.as_slice()).is_err());
+    }
+
+    /// MS-03: `ThresholdData::try_from` rejects bytes behind the share map
+    #[test]
+    fn test_threshold_data_try_from_rejects_trailing_bytes() {
+        let wire = Vec::from(ThresholdData::default());
+        let mut trailing = wire.clone();
+        trailing.push(0xaa);
+        assert!(ThresholdData::try_from(trailing.as_slice()).is_err());
+    }
+
+    /// One BLS-381-G1 signature share of a valid scalar identifier
+    fn valid_share() -> SigShare {
+        let identifier = IdentifierPrimeField(
+            Option::<Scalar>::from(Scalar::from_be_bytes(&[1u8; 32])).unwrap(),
+        );
+        SigShare(identifier, 2, 3, SchemeTypeId::Basic, vec![10u8; 48])
+    }
+}

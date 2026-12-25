@@ -307,3 +307,85 @@ impl<'a> ThresholdView for View<'a> {
         self.combine()
     }
 }
+
+#[cfg(all(test, feature = "lamport"))]
+mod tests {
+    use super::*;
+    use crate::views::builder::ViewBuilder;
+
+    /// MS-05: the one-time accumulator rejects the same share blob twice
+    #[test]
+    fn test_accumulator_rejects_duplicate_share() {
+        let acc = Builder::new(Codec::LamportSha2256Sig)
+            .with_message_bytes(b"the message")
+            .with_threshold(1)
+            .with_limit(2)
+            .try_build()
+            .unwrap();
+        let next = ViewBuilder::new(&acc)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"same blob"))
+            .unwrap();
+        let second = ViewBuilder::new(&next)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"same blob"));
+        assert!(second.is_err());
+    }
+
+    /// MS-05: the one-time accumulator rejects a share that signs another
+    /// message
+    #[test]
+    fn test_accumulator_rejects_foreign_message() {
+        let acc = Builder::new(Codec::LamportSha2256Sig)
+            .with_message_bytes(b"the message")
+            .with_threshold(1)
+            .with_limit(2)
+            .try_build()
+            .unwrap();
+        let mut share = share_of(b"the blob");
+        share.message = b"another message".to_vec();
+        let added = ViewBuilder::new(&acc)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share);
+        assert!(added.is_err());
+    }
+
+    /// MS-05: the one-time accumulator enforces its declared limit on the
+    /// share count
+    #[test]
+    fn test_accumulator_enforces_declared_limit() {
+        let acc = Builder::new(Codec::LamportSha2256Sig)
+            .with_message_bytes(b"the message")
+            .with_threshold(1)
+            .with_limit(1)
+            .try_build()
+            .unwrap();
+        let next = ViewBuilder::new(&acc)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"the first blob"))
+            .unwrap();
+        let second = ViewBuilder::new(&next)
+            .threshold()
+            .build()
+            .unwrap()
+            .add_share(&share_of(b"the second blob"));
+        assert!(second.is_err());
+    }
+
+    /// One one-time-Lamport share of the test blob
+    fn share_of(blob: &[u8]) -> Multisig {
+        Builder::new(Codec::LamportSha2256SigShare)
+            .with_message_bytes(b"the message")
+            .with_signature_bytes(&[blob, &[0u8; 32]].concat())
+            .try_build()
+            .unwrap()
+    }
+}
