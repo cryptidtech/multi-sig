@@ -809,26 +809,32 @@ impl Builder {
     ///
     /// In Full mode, t and n are plaintext. In Partial/FullConfidential,
     /// `meta_key` is required.
+    ///
+    /// # Errors
+    ///
+    /// Returns every rejection of the stamp: a threshold or limit above
+    /// the participant cap, a missing meta key for an encrypted mode, and
+    /// an AEAD seal failure.
     pub fn with_disclosure(
         self,
         mode: ThresholdDisclosure,
         meta_key: Option<&[u8]>,
         threshold: usize,
         limit: usize,
-    ) -> Self {
+    ) -> Result<Self, Error> {
         let mut attributes = self.attributes.unwrap_or_default();
-        let _ = threshold_meta::stamp_disclosure_attrs(
+        threshold_meta::stamp_disclosure_attrs(
             &mut attributes,
             self.codec,
             mode,
             threshold,
             limit,
             meta_key,
-        );
-        Self {
+        )?;
+        Ok(Self {
             attributes: Some(attributes),
             ..self
-        }
+        })
     }
 
     /// add a signature share

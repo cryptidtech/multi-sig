@@ -541,6 +541,22 @@ pub fn stamp_disclosure_attrs(
 ) -> Result<(), Error> {
     use crate::error::SharesError;
 
+    // the metadata carries the threshold and the limit in u16 octets, so a
+    // value above the participant cap rejects instead of truncating: a
+    // truncated claim would read back as another threshold
+    if threshold > MAX_THRESHOLD_PARTICIPANTS {
+        return Err(Error::TooManyParticipants(
+            threshold,
+            MAX_THRESHOLD_PARTICIPANTS,
+        ));
+    }
+    if limit > MAX_THRESHOLD_PARTICIPANTS {
+        return Err(Error::TooManyParticipants(
+            limit,
+            MAX_THRESHOLD_PARTICIPANTS,
+        ));
+    }
+
     attributes.remove(&AttrId::Threshold);
     attributes.remove(&AttrId::Limit);
     attributes.remove(&AttrId::EncryptedThresholdMeta);
@@ -724,18 +740,22 @@ mod tests {
         assert!(stamped.is_err(), "the stamp truncated instead of rejecting");
     }
 
-    /// a disclosure stamp of a threshold above the participant cap refuses
-    /// to write metadata, so no truncated claim rides the share
+    /// a builder disclosure stamp of a threshold above the participant cap
+    /// refuses to write metadata, so no truncated claim rides the share
     #[cfg(feature = "chacha20")]
     #[test]
     fn test_with_disclosure_rejects_values_above_participant_cap() {
         let key = [7u8; 32];
-        let ms = Builder::new(Codec::Bls12381G1ShareMsig)
-            .with_disclosure(ThresholdDisclosure::Partial, Some(&key), 700_000, 2_000)
-            .with_signature_bytes(&[7u8; 48])
-            .try_build()
-            .unwrap();
-        assert!(read_threshold_params(&ms, Some(&key)).is_err());
+        let stamped = Builder::new(Codec::Bls12381G1ShareMsig).with_disclosure(
+            ThresholdDisclosure::Partial,
+            Some(&key),
+            700_000,
+            2_000,
+        );
+        assert!(
+            stamped.is_err(),
+            "the builder stamp truncated instead of rejecting"
+        );
     }
 
     /// a partial-disclosure stamp encrypts t, keeps n plaintext, and reads
