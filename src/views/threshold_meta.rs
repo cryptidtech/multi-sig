@@ -393,7 +393,7 @@ fn encrypt_threshold_meta(
     _key: &[u8],
     _aad: &[u8],
 ) -> Result<(Vec<u8>, ThresholdMetaCipher), Error> {
-    Err(Error::Shares(crate::error::SharesError::MetaEncryption(
+    Err(Error::Shares(SharesError::MetaEncryption(
         "threshold metadata encryption needs the `chacha20` feature".to_string(),
     )))
 }
@@ -407,7 +407,7 @@ fn decrypt_threshold_meta(
     _key: &[u8],
     _aad: &[u8],
 ) -> Result<ThresholdMetadata, Error> {
-    Err(Error::Shares(crate::error::SharesError::MetaEncryption(
+    Err(Error::Shares(SharesError::MetaEncryption(
         "threshold metadata decryption needs the `chacha20` feature".to_string(),
     )))
 }

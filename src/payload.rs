@@ -55,6 +55,11 @@ use multi_trait::{EncodeInto, TryDecodeFrom};
 use multi_util::{Varbytes, Varuint};
 
 /// The sigil of the `ThresholdMetadata` payload, from the multi-codec table
+///
+/// The readers of the sigil live behind the `serde` and `chacha20`
+/// features; a build with neither carries the metadata type through the
+/// other wire forms only.
+#[cfg(any(feature = "serde", feature = "chacha20"))]
 pub(crate) const METADATA_SIGIL: u64 = 0x00d0_4030;
 
 /// The sigil of the `ThresholdMetaCipher` payload, from the multi-codec table
