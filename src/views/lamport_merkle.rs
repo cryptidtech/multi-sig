@@ -179,6 +179,12 @@ fn decode_shares(data: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
         }
         .into());
     }
+    // a share list carries each blob at most once
+    for (index, blob) in out.iter().enumerate() {
+        if out[..index].contains(blob) {
+            return Err(SharesError::DuplicateShare.into());
+        }
+    }
     Ok(out)
 }
 
@@ -291,17 +297,39 @@ impl<'a> ThresholdView for View<'a> {
         if share.codec() != share_codec {
             return Err(SharesError::ShareTypeMismatch.into());
         }
+        // the accumulator takes the share of its own message; a share that
+        // carries no message rides the accumulator's message (a Lamport
+        // share blob signs the message, while it carries none itself)
+        if !share.message.is_empty() && share.message != self.ms.message {
+            return Err(SharesError::MessageMismatch.into());
+        }
         let blob = dispatch_data_view(share)?.sig_bytes()?;
         let blobs = accumulated(self.ms)?;
+        // detect a duplicate share blob
+        if blobs.contains(&blob) {
+            return Err(SharesError::DuplicateShare.into());
+        }
+        // the accumulator keeps its declared limit on the share count, and
+        // a bare accumulator stays within the participant cap
+        if blobs.len() >= self.limit().ok().unwrap_or(MAX_THRESHOLD_PARTICIPANTS) {
+            return Err(SharesError::TooManyShares.into());
+        }
         let expected = accumulator_depth(self.ms, &blobs)?;
         let depth = check_share_depth(expected, &blob)?;
         let mut blobs = blobs;
         blobs.push(blob);
-        Builder::new(self.ms.codec)
+        let mut builder = Builder::new(self.ms.codec)
             .with_message_bytes(&self.ms.message.as_slice())
-            .with_threshold_data(&encode_shares(&blobs))
-            .with_depth(depth)
-            .try_build()
+            .with_threshold_data(&encode_shares(&blobs));
+        // the declared threshold and limit of the accumulator ride every
+        // accumulated share
+        if let Ok(declared) = self.threshold() {
+            builder = builder.with_threshold(declared);
+        }
+        if let Ok(declared) = self.limit() {
+            builder = builder.with_limit(declared);
+        }
+        builder.with_depth(depth).try_build()
     }
 
     /// Merkle-Lamport shares do not use encrypted threshold params; delegate
