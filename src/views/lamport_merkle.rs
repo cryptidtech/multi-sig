@@ -16,8 +16,8 @@
 
 use crate::ms::encode_varbytes_into;
 use crate::{
-    AttrId, AttrView, Builder, ConvView, DataView, Error, Multisig, ThresholdAttrView,
-    ThresholdView,
+    AttrId, AttrView, Builder, ConvView, DataView, Error, MAX_THRESHOLD_PARTICIPANTS, Multisig,
+    ThresholdAttrView, ThresholdView,
     error::{AttributesError, SharesError},
     views::{
         ThresholdDisclosure,
@@ -156,12 +156,28 @@ fn encode_shares(blobs: &[Vec<u8>]) -> Vec<u8> {
 fn decode_shares(data: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
     let (count, mut ptr) =
         Varuint::<usize>::try_decode_from(data).map_err(|_| SharesError::MissingShareData)?;
-    let mut out = Vec::with_capacity(*count);
+    // bound the count at the participant cap before any work on the list
+    if *count > MAX_THRESHOLD_PARTICIPANTS {
+        return Err(Error::TooManyParticipants(
+            MAX_THRESHOLD_PARTICIPANTS,
+            *count,
+        ));
+    }
+    // every blob costs at least one length octet, so the remaining data
+    // bounds the useful capacity of the list
+    let mut out = Vec::with_capacity((*count).min(ptr.len()));
     for _ in 0..*count {
         let (blob, rest) =
             Varbytes::try_decode_from(ptr).map_err(|_| SharesError::MissingShareData)?;
         out.push(blob.to_inner());
         ptr = rest;
+    }
+    if !ptr.is_empty() {
+        return Err(multi_util::Error::TrailingData {
+            consumed: data.len() - ptr.len(),
+            remaining: ptr.len(),
+        }
+        .into());
     }
     Ok(out)
 }
@@ -351,7 +367,7 @@ mod tests {
     /// MS-01: a share-list decode rejects a count above the participant cap
     #[test]
     fn test_decode_shares_rejects_count_above_participant_cap() {
-        let blobs = vec![Vec::new(); crate::MAX_THRESHOLD_PARTICIPANTS + 1];
+        let blobs = vec![Vec::new(); MAX_THRESHOLD_PARTICIPANTS + 1];
         let enc = encode_shares(&blobs);
         assert!(decode_shares(&enc).is_err());
     }
