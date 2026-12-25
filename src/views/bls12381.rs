@@ -633,6 +633,22 @@ impl<'a> ThresholdView for View<'a> {
             _ => return Err(Error::UnsupportedAlgorithm(self.ms.codec.to_string())),
         };
 
+        // the accumulator takes the share of its one mapped share codec: a
+        // G1 accumulator takes a G1 share, and a G2 accumulator takes a G2
+        // share
+        let share_codec = match self.ms.codec {
+            Codec::Bls12381G1Msig => Codec::Bls12381G1ShareMsig,
+            _ => Codec::Bls12381G2ShareMsig,
+        };
+        if share.codec != share_codec {
+            return Err(SharesError::ShareTypeMismatch.into());
+        }
+
+        // the accumulator takes the share of its own message
+        if share.message != self.ms.message {
+            return Err(SharesError::MessageMismatch.into());
+        }
+
         let (sdata, identifier, threshold, limit, encoding) = {
             // get the scheme
             let av = dispatch_attr_view(share)?;
@@ -659,8 +675,9 @@ impl<'a> ThresholdView for View<'a> {
             let dv = dispatch_data_view(share)?;
             let sig_bytes = dv.sig_bytes()?;
 
+            // the payload encoding the share itself declares
             let encoding = {
-                let av = dispatch_attr_view(self.ms)?;
+                let av = dispatch_attr_view(share)?;
                 av.payload_encoding().ok()
             };
 
@@ -674,6 +691,62 @@ impl<'a> ThresholdView for View<'a> {
             )
         };
 
+        // the accumulator keeps the payload encoding it declares, and the
+        // share that declares another encoding rejects instead of mixing
+        let declared_encoding = {
+            let av = dispatch_attr_view(self.ms)?;
+            av.payload_encoding().ok()
+        };
+        match (declared_encoding, encoding) {
+            (Some(declared), Some(claimed)) if declared != claimed => {
+                return Err(SharesError::PayloadEncodingMismatch {
+                    expected: declared.into(),
+                    found: claimed.into(),
+                }
+                .into());
+            }
+            _ => {}
+        }
+
+        // the accumulator keeps its declared threshold and limit, and the
+        // share that claims another value rejects; the first share of a
+        // bare accumulator contributes its values, in range, with a
+        // threshold at most the limit
+        let av = dispatch_threshold_attr_view(self.ms)?;
+        let declared_threshold = av.threshold().ok();
+        let declared_limit = av.limit().ok();
+        match declared_threshold {
+            Some(declared) if declared != threshold => {
+                return Err(SharesError::InvalidThresholdData(format!(
+                    "the accumulator declares a threshold of {declared} and the share claims {threshold}",
+                ))
+                .into());
+            }
+            _ => {}
+        }
+        match declared_limit {
+            Some(declared) if declared != limit => {
+                return Err(SharesError::InvalidThresholdData(format!(
+                    "the accumulator declares a limit of {declared} and the share claims {limit}",
+                ))
+                .into());
+            }
+            _ => {}
+        }
+        let limit = declared_limit.unwrap_or(limit);
+        if limit == 0 || limit > threshold_meta::MAX_THRESHOLD_PARTICIPANTS {
+            return Err(Error::TooManyParticipants(
+                limit,
+                threshold_meta::MAX_THRESHOLD_PARTICIPANTS,
+            ));
+        }
+        if threshold == 0 || threshold > limit {
+            return Err(SharesError::InvalidThresholdData(format!(
+                "a threshold of {threshold} is outside 1..={limit}"
+            ))
+            .into());
+        }
+
         // update the threshold data
         let threshold_data: Vec<u8> = {
             let av = dispatch_threshold_attr_view(self.ms)?;
@@ -686,35 +759,22 @@ impl<'a> ThresholdView for View<'a> {
             if tdata.0.contains_key(&identifier) {
                 return Err(SharesError::DuplicateShare.into());
             }
+            // the share count stays within the declared limit
+            if tdata.0.len() >= limit {
+                return Err(SharesError::TooManyShares.into());
+            }
             // insert the share data into the list of shares
             tdata.0.insert(identifier, sdata);
             tdata.into()
         };
 
-        // get the payload encoding
-        let encoding = {
-            let av = dispatch_attr_view(self.ms)?;
-            // if this multisig doesn't have payload encoding set, set it to
-            // the value from the first share added
-            match av.payload_encoding() {
-                Ok(encoding) => Some(encoding),
-                Err(_) => encoding,
-            }
-        };
-
-        // if this multisig doesn't already have the threshold/limit set then
-        // set it to match the values from the first share added
-        let av = dispatch_threshold_attr_view(share)?;
-        let threshold = av.threshold().unwrap_or(threshold);
-        let limit = av.limit().unwrap_or(limit);
-
         let builder = Builder::new(self.ms.codec)
             .with_message_bytes(&self.ms.message.as_slice())
-            .with_threshold(threshold)
+            .with_threshold(declared_threshold.unwrap_or(threshold))
             .with_limit(limit)
             .with_threshold_data(&threshold_data);
 
-        if let Some(encoding) = encoding {
+        if let Some(encoding) = declared_encoding.or(encoding) {
             builder.with_payload_encoding(encoding).try_build()
         } else {
             builder.try_build()
@@ -855,6 +915,29 @@ impl<'a> ThresholdView for View<'a> {
         share: &Multisig,
         meta_key: Option<&[u8]>,
     ) -> Result<Multisig, Error> {
+        // check the codec is correct for this function
+        match self.ms.codec {
+            Codec::Bls12381G1Msig | Codec::Bls12381G2Msig => {}
+            Codec::Bls12381G1ShareMsig | Codec::Bls12381G2ShareMsig => {
+                return Err(SharesError::IsASignatureShare.into());
+            }
+            _ => return Err(Error::UnsupportedAlgorithm(self.ms.codec.to_string())),
+        }
+
+        // the accumulator takes the share of its one mapped share codec
+        let share_codec = match self.ms.codec {
+            Codec::Bls12381G1Msig => Codec::Bls12381G1ShareMsig,
+            _ => Codec::Bls12381G2ShareMsig,
+        };
+        if share.codec != share_codec {
+            return Err(SharesError::ShareTypeMismatch.into());
+        }
+
+        // the accumulator takes the share of its own message
+        if share.message != self.ms.message {
+            return Err(SharesError::MessageMismatch.into());
+        }
+
         let (share_t, share_n) = threshold_meta::read_threshold_params(share, meta_key)?;
 
         let (sdata, identifier, encoding) = {
@@ -877,7 +960,7 @@ impl<'a> ThresholdView for View<'a> {
             let dv = dispatch_data_view(share)?;
             let sig_bytes = dv.sig_bytes()?;
             let encoding = {
-                let av = dispatch_attr_view(self.ms)?;
+                let av = dispatch_attr_view(share)?;
                 av.payload_encoding().ok()
             };
             (
@@ -887,6 +970,57 @@ impl<'a> ThresholdView for View<'a> {
             )
         };
 
+        // the accumulator keeps the payload encoding it declares, and the
+        // share that declares another encoding rejects instead of mixing
+        let declared_encoding = {
+            let av = dispatch_attr_view(self.ms)?;
+            av.payload_encoding().ok()
+        };
+        match (declared_encoding, encoding) {
+            (Some(declared), Some(claimed)) if declared != claimed => {
+                return Err(SharesError::PayloadEncodingMismatch {
+                    expected: declared.into(),
+                    found: claimed.into(),
+                }
+                .into());
+            }
+            _ => {}
+        }
+
+        // the accumulator keeps its declared threshold and limit, and the
+        // share that claims another value rejects; the first share of a
+        // bare accumulator contributes its values, in range
+        let declared = threshold_meta::read_threshold_params(self.ms, meta_key).ok();
+        match declared {
+            Some((declared_t, _)) if declared_t != share_t => {
+                return Err(SharesError::InvalidThresholdData(format!(
+                    "the accumulator declares a threshold of {declared_t} and the share claims {share_t}",
+                ))
+                .into());
+            }
+            Some((_, declared_n)) if declared_n != share_n => {
+                return Err(SharesError::InvalidThresholdData(format!(
+                    "the accumulator declares a limit of {declared_n} and the share claims {share_n}",
+                ))
+                .into());
+            }
+            _ => {}
+        }
+        let limit = declared.map_or(share_n, |(_, n)| n);
+        if limit == 0 || limit > threshold_meta::MAX_THRESHOLD_PARTICIPANTS {
+            return Err(Error::TooManyParticipants(
+                limit,
+                threshold_meta::MAX_THRESHOLD_PARTICIPANTS,
+            ));
+        }
+        if share_t == 0 || share_t > limit {
+            return Err(SharesError::InvalidThresholdData(format!(
+                "a threshold of {share_t} is outside 1..={limit}"
+            ))
+            .into());
+        }
+
+        // update the threshold data
         let threshold_data: Vec<u8> = {
             let av = dispatch_threshold_attr_view(self.ms)?;
             let mut tdata = match av.threshold_data() {
@@ -897,25 +1031,23 @@ impl<'a> ThresholdView for View<'a> {
             if tdata.0.contains_key(&identifier) {
                 return Err(SharesError::DuplicateShare.into());
             }
+            // the share count stays within the declared limit
+            if tdata.0.len() >= limit {
+                return Err(SharesError::TooManyShares.into());
+            }
             tdata.0.insert(identifier, sdata);
             tdata.into()
         };
 
-        let encoding = {
-            let av = dispatch_attr_view(self.ms)?;
-            match av.payload_encoding() {
-                Ok(encoding) => Some(encoding),
-                Err(_) => encoding,
-            }
-        };
+        let threshold = declared.map_or(share_t, |(t, _)| t);
 
         let builder = Builder::new(self.ms.codec)
             .with_message_bytes(&self.ms.message.as_slice())
-            .with_threshold(share_t)
-            .with_limit(share_n)
+            .with_threshold(threshold)
+            .with_limit(limit)
             .with_threshold_data(&threshold_data);
 
-        if let Some(encoding) = encoding {
+        if let Some(encoding) = declared_encoding.or(encoding) {
             builder.with_payload_encoding(encoding).try_build()
         } else {
             builder.try_build()
