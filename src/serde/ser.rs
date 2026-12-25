@@ -47,19 +47,18 @@ impl ser::Serialize for Multisig {
                 .attributes
                 .iter()
                 .map(|(id, attr)| {
-                    (
-                        id.to_string(),
-                        Varbytes::encoded_new(self.encoding(), attr.clone())
-                            // an attribute of the crate is within the default
-                            // encoding cap; the serializer cannot surface the
-                            // rejection
-                            .expect("attribute is within the default cap"),
-                    )
+                    Varbytes::encoded_new(self.encoding(), attr.clone())
+                        // the wrapped-value cap of multi-util carries the
+                        // rejection of an oversized attribute to the serde
+                        // error of the serializer
+                        .map_err(|e| ser::Error::custom(e.to_string()))
+                        .map(|encoded| (id.to_string(), encoded))
                 })
-                .collect();
+                .collect::<Result<Vec<(String, EncodedVarbytes)>, S::Error>>()?;
             let message = Varbytes::encoded_new(self.encoding(), self.message.clone())
-                // the message of the crate is within the default encoding cap
-                .expect("attribute is within the default cap");
+                // the message carries the same wrapped-value cap, so the
+                // same serde error path reports the rejection
+                .map_err(|e| ser::Error::custom(e.to_string()))?;
 
             let mut ss = serializer.serialize_struct(crate::ms::SIGIL.as_str(), 3)?;
             ss.serialize_field("codec", &self.codec)?;
