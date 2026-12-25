@@ -281,7 +281,12 @@ fn test_threshold_metadata_serde_readable() {
 
 #[test]
 fn test_threshold_meta_cipher_serde_readable() {
-    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
 
     assert_tokens(
         &cid.readable(),
@@ -293,10 +298,19 @@ fn test_threshold_meta_cipher_serde_readable() {
             Token::BorrowedStr("cipher_codec"),
             Token::U64(53_479),
             Token::BorrowedStr("nonce"),
-            Token::Seq { len: Some(3) },
+            Token::Seq { len: Some(12) },
             Token::U8(0x01),
             Token::U8(0x02),
             Token::U8(0x03),
+            Token::U8(0x04),
+            Token::U8(0x05),
+            Token::U8(0x06),
+            Token::U8(0x07),
+            Token::U8(0x08),
+            Token::U8(0x09),
+            Token::U8(0x0a),
+            Token::U8(0x0b),
+            Token::U8(0x0c),
             Token::SeqEnd,
             Token::StructEnd,
         ],

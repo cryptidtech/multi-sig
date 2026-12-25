@@ -253,13 +253,20 @@ pub(crate) mod domain_body {
     }
 
     /// The [`crate::ThresholdMetaCipher`] of one generated body
+    ///
+    /// # Errors
+    ///
+    /// Returns a rejection when the body does not carry a cipher codec the
+    /// codec table knows, or a nonce that does not carry 12 octets.
     pub(crate) fn threshold_meta_cipher(
         body: &generated::threshold_meta_cipher_v1::ThresholdMetaCipher,
-    ) -> crate::ThresholdMetaCipher {
-        crate::ThresholdMetaCipher {
+    ) -> Result<crate::ThresholdMetaCipher, WireError> {
+        let value = crate::ThresholdMetaCipher {
             cipher_codec: body.cipher_codec,
             nonce: body.nonce.to_vec(),
-        }
+        };
+        value.validate().map_err(|e| rejection(&e.to_string()))?;
+        Ok(value)
     }
 
     /// The [`crate::views::bls12381::ThresholdData`] of one generated body
@@ -414,12 +421,12 @@ impl VbareValue for ThresholdMetaCipher {
     ///
     /// # Errors
     ///
-    /// Returns every rejection of the sealed framing. The cipher codec
-    /// carries every `u64` the AEAD readers of the crate name, so no value
-    /// of the body rejects.
+    /// Returns every rejection of the sealed framing, and every rejection
+    /// of the body rules: a cipher codec the codec table does not know, or
+    /// a nonce that does not carry 12 octets.
     fn open(bytes: &[u8]) -> Result<Self, WireError> {
         let body = ThresholdMetaCipherVersioned::decode(Bytes::copy_from_slice(bytes))?;
-        Ok(domain_body::threshold_meta_cipher(&body))
+        domain_body::threshold_meta_cipher(&body)
     }
 }
 

@@ -21,7 +21,12 @@ use multi_util::serde::vbare::VbareValue;
 /// a `Multisig` with one of every payload attribute
 fn payload_ms() -> Multisig {
     let mut ms = Builder::new(Codec::Eddsa).try_build().unwrap();
-    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
     ms.attributes
         .insert(AttrId::ThresholdMetaCipher, cid.encode_body());
     ms.attributes
@@ -49,7 +54,12 @@ fn threshold_data_body() -> Vec<u8> {
 /// The ciphertext attribute carries no payload form, so it carries sigil 0
 /// as its placeholder here.
 fn payload_bodies() -> Vec<(AttrId, u64, Vec<u8>)> {
-    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
     vec![
         (AttrId::ThresholdDisclosure, 0x00d0_4032, vec![0x01]),
         (AttrId::ThresholdMetaCipher, 0x00d0_4031, cid.encode_body()),

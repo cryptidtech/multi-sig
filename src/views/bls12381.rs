@@ -1062,8 +1062,7 @@ mod try_decode_tests {
     /// MS-03: `SigShare::try_from` rejects bytes behind the share
     #[test]
     fn test_sig_share_try_from_rejects_trailing_bytes() {
-        let wire = Vec::from(valid_share());
-        let mut trailing = wire.clone();
+        let mut trailing = Vec::from(valid_share());
         trailing.push(0xaa);
         assert!(SigShare::try_from(trailing.as_slice()).is_err());
     }
@@ -1071,8 +1070,7 @@ mod try_decode_tests {
     /// MS-03: `SigCombined::try_from` rejects bytes behind the signature
     #[test]
     fn test_sig_combined_try_from_rejects_trailing_bytes() {
-        let wire = Vec::from(SigCombined(SchemeTypeId::Basic, vec![7u8; 48]));
-        let mut trailing = wire.clone();
+        let mut trailing = Vec::from(SigCombined(SchemeTypeId::Basic, vec![7u8; 48]));
         trailing.push(0xaa);
         assert!(SigCombined::try_from(trailing.as_slice()).is_err());
     }
@@ -1080,8 +1078,7 @@ mod try_decode_tests {
     /// MS-03: `SigCombined::try_from` rejects bytes behind the scheme
     #[test]
     fn test_scheme_type_id_try_from_rejects_trailing_bytes() {
-        let wire = Vec::from(SchemeTypeId::Basic);
-        let mut trailing = wire.clone();
+        let mut trailing = Vec::from(SchemeTypeId::Basic);
         trailing.push(0xaa);
         assert!(SchemeTypeId::try_from(trailing.as_slice()).is_err());
     }
@@ -1089,8 +1086,7 @@ mod try_decode_tests {
     /// MS-03: `ThresholdData::try_from` rejects bytes behind the share map
     #[test]
     fn test_threshold_data_try_from_rejects_trailing_bytes() {
-        let wire = Vec::from(ThresholdData::default());
-        let mut trailing = wire.clone();
+        let mut trailing = Vec::from(ThresholdData::default());
         trailing.push(0xaa);
         assert!(ThresholdData::try_from(trailing.as_slice()).is_err());
     }

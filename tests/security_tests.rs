@@ -147,6 +147,11 @@ fn test_add_share_enforces_declared_limit() {
 
 /// MS-08: the readable decode enforces the total decoded-size cap the wire
 /// decode enforces
+///
+/// The readable `Multisig` deserializer exists in exactly one build: the
+/// `serde` and `multiformats` features without the `vbare` feature, which
+/// gates this test the same way.
+#[cfg(all(feature = "serde", feature = "multiformats", not(feature = "vbare")))]
 #[test]
 fn test_readable_decode_enforces_total_cap() {
     use multi_util::Varuint;

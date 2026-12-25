@@ -24,13 +24,18 @@ use serde_test::{Configure, Token, assert_tokens};
 #[test]
 fn test_multisig_wire_wraps_payload_attrs() {
     let mut ms = Builder::new(Codec::Eddsa).try_build().unwrap();
-    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
     ms.attributes
         .insert(multi_sig::AttrId::ThresholdMetaCipher, cid.encode_body());
 
     assert_eq!(
         Vec::from(&ms),
-        hex::decode("b924eda1030001090cb180c10607e7a10303010203").unwrap(),
+        hex::decode("b924eda10300010915b180c10610e7a1030c0102030405060708090a0b0c").unwrap(),
         "the wire carries the cipher attribute in the multiformats payload form"
     );
 }
@@ -70,7 +75,12 @@ fn test_multisig_wire_keeps_ciphertext_attr_plain() {
 #[test]
 fn test_attrs_decode_to_bare_bodies() {
     let mut ms = Builder::new(Codec::Eddsa).try_build().unwrap();
-    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
     ms.attributes
         .insert(multi_sig::AttrId::ThresholdMetaCipher, cid.encode_body());
     ms.attributes
@@ -117,12 +127,18 @@ fn test_threshold_metadata_serde_compact() {
 
 #[test]
 fn test_threshold_meta_cipher_serde_compact() {
-    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
 
     assert_tokens(
         &cid.compact(),
         &[Token::BorrowedBytes(&[
-            0xb1, 0x80, 0xc1, 0x06, 0x07, 0xe7, 0xa1, 0x03, 0x03, 0x01, 0x02, 0x03,
+            0xb1, 0x80, 0xc1, 0x06, 0x10, 0xe7, 0xa1, 0x03, 0x0c, 0x01, 0x02, 0x03, 0x04, 0x05,
+            0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
         ])],
     );
 }

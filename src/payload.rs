@@ -273,13 +273,12 @@ pub(crate) fn cipher_body(cipher: &ThresholdMetaCipher) -> Vec<u8> {
 pub(crate) fn cipher_from_body(bytes: &[u8]) -> Result<(ThresholdMetaCipher, &[u8]), Error> {
     let (codec, ptr) = Varuint::<u64>::try_decode_from(bytes)?;
     let (nonce, ptr) = Varbytes::try_decode_from(ptr)?;
-    Ok((
-        ThresholdMetaCipher {
-            cipher_codec: *codec,
-            nonce: nonce.to_inner(),
-        },
-        ptr,
-    ))
+    let value = ThresholdMetaCipher {
+        cipher_codec: *codec,
+        nonce: nonce.to_inner(),
+    };
+    value.validate()?;
+    Ok((value, ptr))
 }
 
 /// The AEAD plaintext of a [`ThresholdMetadata`]: the active payload form of

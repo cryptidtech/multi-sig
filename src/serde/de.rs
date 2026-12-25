@@ -309,11 +309,12 @@ impl<'de> Deserialize<'de> for ThresholdMetaCipher {
                 let cipher_codec =
                     cipher_codec.ok_or_else(|| Error::missing_field("cipher_codec"))?;
                 let nonce = nonce.ok_or_else(|| Error::missing_field("nonce"))?;
-
-                Ok(Self::Value {
+                let value = Self::Value {
                     cipher_codec,
                     nonce,
-                })
+                };
+                value.validate().map_err(Error::custom)?;
+                Ok(value)
             }
         }
 

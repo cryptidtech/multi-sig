@@ -16,7 +16,7 @@
 //! - **[`ThresholdDisclosure::Partial`]** — n is plaintext, t is encrypted.
 //! - **[`ThresholdDisclosure::FullConfidential`]** — both t and n are encrypted.
 
-use crate::{AttrId, Error, Multisig};
+use crate::{AttrId, Error, Multisig, error::SharesError};
 #[cfg(feature = "chacha20")]
 use chacha20poly1305::{
     ChaCha20Poly1305, Nonce,
@@ -80,9 +80,9 @@ impl TryFrom<u8> for ThresholdDisclosure {
             0 => Ok(Self::Full),
             1 => Ok(Self::Partial),
             2 => Ok(Self::FullConfidential),
-            _ => Err(Error::Shares(crate::error::SharesError::MetaEncryption(
-                format!("invalid disclosure mode: {code}"),
-            ))),
+            _ => Err(Error::Shares(SharesError::MetaEncryption(format!(
+                "invalid disclosure mode: {code}"
+            )))),
         }
     }
 }
@@ -186,11 +186,8 @@ impl ThresholdMetaCipher {
 
     /// Get the codec as a [`Codec`].
     pub fn codec(&self) -> Result<Codec, Error> {
-        Codec::try_from(self.cipher_codec).map_err(|e| {
-            Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                "invalid codec: {e}"
-            )))
-        })
+        Codec::try_from(self.cipher_codec)
+            .map_err(|e| Error::Shares(SharesError::MetaEncryption(format!("invalid codec: {e}"))))
     }
 
     /// The BARE body of the payload: the varuint of the cipher codec, then
@@ -226,6 +223,25 @@ impl ThresholdMetaCipher {
         }
         Ok(value)
     }
+
+    /// The cipher parameters the body decoders accept: a cipher codec the
+    /// codec table knows, and the 12-octet nonce the AEAD codecs of the
+    /// table require
+    ///
+    /// # Errors
+    ///
+    /// Returns an unresolvable cipher codec, and a nonce that does not
+    /// carry 12 octets.
+    pub(crate) fn validate(&self) -> Result<(), Error> {
+        self.codec()?;
+        if <[u8; 12]>::try_from(self.nonce.as_slice()).is_err() {
+            return Err(Error::Shares(SharesError::MetaEncryption(format!(
+                "a metadata cipher nonce of {} octets is not 12 octets",
+                self.nonce.len()
+            ))));
+        }
+        Ok(())
+    }
 }
 
 /// Encrypt threshold metadata using ChaCha20-Poly1305 AEAD.
@@ -239,25 +255,20 @@ pub fn encrypt_threshold_meta(
     key: &[u8],
 ) -> Result<(Vec<u8>, ThresholdMetaCipher), Error> {
     if key.len() != 32 {
-        return Err(Error::Shares(crate::error::SharesError::MetaEncryption(
-            format!("invalid key length: expected 32, got {}", key.len()),
-        )));
+        return Err(Error::Shares(SharesError::MetaEncryption(format!(
+            "invalid key length: expected 32, got {}",
+            key.len()
+        ))));
     }
 
     let plaintext = crate::payload::metadata_plaintext(meta);
 
     let mut nonce_bytes = vec![0u8; 12];
-    getrandom::fill(&mut nonce_bytes).map_err(|e| {
-        Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-            "RNG failure: {e}"
-        )))
-    })?;
+    getrandom::fill(&mut nonce_bytes)
+        .map_err(|e| Error::Shares(SharesError::MetaEncryption(format!("RNG failure: {e}"))))?;
 
-    let cipher = ChaCha20Poly1305::new_from_slice(key).map_err(|e| {
-        Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-            "AEAD key init: {e}"
-        )))
-    })?;
+    let cipher = ChaCha20Poly1305::new_from_slice(key)
+        .map_err(|e| Error::Shares(SharesError::MetaEncryption(format!("AEAD key init: {e}"))))?;
 
     let ciphertext = cipher
         .encrypt(
@@ -267,11 +278,7 @@ pub fn encrypt_threshold_meta(
                 aad: b"threshold-meta",
             },
         )
-        .map_err(|e| {
-            Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                "AEAD seal: {e}"
-            )))
-        })?;
+        .map_err(|e| Error::Shares(SharesError::MetaEncryption(format!("AEAD seal: {e}"))))?;
 
     let cipher_info = ThresholdMetaCipher::new(Codec::Chacha20Poly1305, nonce_bytes);
     Ok((ciphertext, cipher_info))
@@ -286,18 +293,17 @@ pub fn decrypt_threshold_meta(
     key: &[u8],
 ) -> Result<ThresholdMetadata, Error> {
     if key.len() != 32 {
-        return Err(Error::Shares(crate::error::SharesError::MetaEncryption(
-            format!("invalid key length: expected 32, got {}", key.len()),
-        )));
+        return Err(Error::Shares(SharesError::MetaEncryption(format!(
+            "invalid key length: expected 32, got {}",
+            key.len()
+        ))));
     }
 
     let codec = cipher_info.codec()?;
     match codec {
         Codec::Chacha20Poly1305 => {
             let cipher = ChaCha20Poly1305::new_from_slice(key).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                    "AEAD key init: {e}"
-                )))
+                Error::Shares(SharesError::MetaEncryption(format!("AEAD key init: {e}")))
             })?;
 
             let plaintext = cipher
@@ -309,16 +315,14 @@ pub fn decrypt_threshold_meta(
                     },
                 )
                 .map_err(|e| {
-                    Error::Shares(crate::error::SharesError::MetaEncryption(format!(
-                        "AEAD open: {e}"
-                    )))
+                    Error::Shares(SharesError::MetaEncryption(format!("AEAD open: {e}")))
                 })?;
 
             crate::payload::metadata_from_plaintext(&plaintext)
         }
-        _ => Err(Error::Shares(crate::error::SharesError::MetaEncryption(
-            format!("unsupported AEAD codec: {codec}"),
-        ))),
+        _ => Err(Error::Shares(SharesError::MetaEncryption(format!(
+            "unsupported AEAD codec: {codec}"
+        )))),
     }
 }
 
@@ -364,9 +368,8 @@ fn decrypt_threshold_meta(
 pub fn disclosure_mode(ms: &Multisig) -> Result<ThresholdDisclosure, Error> {
     match ms.attributes.get(&AttrId::ThresholdDisclosure) {
         Some(v) => {
-            let (mode, _) = ThresholdDisclosure::try_decode_from(v.as_slice()).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-            })?;
+            let (mode, _) = ThresholdDisclosure::try_decode_from(v.as_slice())
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
             Ok(mode)
         }
         None => Ok(ThresholdDisclosure::Full),
@@ -410,57 +413,41 @@ pub fn read_threshold_params(
                 .to_inner();
 
             let encrypted = ms.attributes.get(&AttrId::EncryptedThresholdMeta).ok_or(
-                crate::error::SharesError::MetaEncryption(
-                    "missing EncryptedThresholdMeta".to_string(),
-                ),
+                SharesError::MetaEncryption("missing EncryptedThresholdMeta".to_string()),
             )?;
             let cipher_info_bytes = ms.attributes.get(&AttrId::ThresholdMetaCipher).ok_or(
-                crate::error::SharesError::MetaEncryption(
-                    "missing ThresholdMetaCipher".to_string(),
-                ),
+                SharesError::MetaEncryption("missing ThresholdMetaCipher".to_string()),
             )?;
-            let cipher_info = ThresholdMetaCipher::decode_body(cipher_info_bytes).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-            })?;
+            let cipher_info = ThresholdMetaCipher::decode_body(cipher_info_bytes)
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
 
-            let meta_key = meta_key.ok_or(crate::error::SharesError::MissingMetaKey)?;
+            let meta_key = meta_key.ok_or(SharesError::MissingMetaKey)?;
 
-            let meta = decrypt_threshold_meta(encrypted, &cipher_info, meta_key).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-            })?;
-            let t = meta
-                .threshold
-                .ok_or(crate::error::SharesError::MetaEncryption(
-                    "threshold not in encrypted metadata".to_string(),
-                ))? as usize;
+            let meta = decrypt_threshold_meta(encrypted, &cipher_info, meta_key)
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
+            let t = meta.threshold.ok_or(SharesError::MetaEncryption(
+                "threshold not in encrypted metadata".to_string(),
+            ))? as usize;
             Ok((t, n))
         }
         ThresholdDisclosure::FullConfidential => {
             let encrypted = ms.attributes.get(&AttrId::EncryptedThresholdMeta).ok_or(
-                crate::error::SharesError::MetaEncryption(
-                    "missing EncryptedThresholdMeta".to_string(),
-                ),
+                SharesError::MetaEncryption("missing EncryptedThresholdMeta".to_string()),
             )?;
             let cipher_info_bytes = ms.attributes.get(&AttrId::ThresholdMetaCipher).ok_or(
-                crate::error::SharesError::MetaEncryption(
-                    "missing ThresholdMetaCipher".to_string(),
-                ),
+                SharesError::MetaEncryption("missing ThresholdMetaCipher".to_string()),
             )?;
-            let cipher_info = ThresholdMetaCipher::decode_body(cipher_info_bytes).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-            })?;
+            let cipher_info = ThresholdMetaCipher::decode_body(cipher_info_bytes)
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
 
-            let meta_key = meta_key.ok_or(crate::error::SharesError::MissingMetaKey)?;
+            let meta_key = meta_key.ok_or(SharesError::MissingMetaKey)?;
 
-            let meta = decrypt_threshold_meta(encrypted, &cipher_info, meta_key).map_err(|e| {
-                Error::Shares(crate::error::SharesError::MetaEncryption(e.to_string()))
-            })?;
-            let t = meta
-                .threshold
-                .ok_or(crate::error::SharesError::MetaEncryption(
-                    "threshold not in encrypted metadata".to_string(),
-                ))? as usize;
-            let n = meta.limit.ok_or(crate::error::SharesError::MetaEncryption(
+            let meta = decrypt_threshold_meta(encrypted, &cipher_info, meta_key)
+                .map_err(|e| Error::Shares(SharesError::MetaEncryption(e.to_string())))?;
+            let t = meta.threshold.ok_or(SharesError::MetaEncryption(
+                "threshold not in encrypted metadata".to_string(),
+            ))? as usize;
+            let n = meta.limit.ok_or(SharesError::MetaEncryption(
                 "limit not in encrypted metadata".to_string(),
             ))? as usize;
             Ok((t, n))

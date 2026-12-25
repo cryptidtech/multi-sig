@@ -50,7 +50,12 @@ fn test_seal_open_round_trip() {
         "the threshold metadata reads back"
     );
 
-    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
     assert_eq!(
         ThresholdMetaCipher::open(&cid.seal()).unwrap(),
         cid,
@@ -301,7 +306,12 @@ fn test_ciphertext_attr_stays_opaque() {
 /// a payload attribute opens from either wrapper form
 #[test]
 fn test_open_accepts_both_wrapper_forms() {
-    let cid = ThresholdMetaCipher::new(Codec::Es256K, vec![0x01, 0x02, 0x03]);
+    let cid = ThresholdMetaCipher::new(
+        Codec::Es256K,
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ],
+    );
     let body = cid.encode_body();
 
     // the sealed message carries the attribute in the sealed form, and the
