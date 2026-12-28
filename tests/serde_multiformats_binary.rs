@@ -287,3 +287,32 @@ fn test_bls12381g1_share_cbor_round_trip() {
     let ms2: Multisig = ciborium::from_reader(vec.as_slice()).unwrap();
     assert_eq!(ms1, ms2);
 }
+
+/// `AttrId` round-trips through ciborium: the non-readable serialize
+/// carries the attr code, and the cbor integer decoder visits the widened
+/// `u64`, so the `visit_u64` arm the fix adds narrows it back
+#[test]
+fn test_attrid_serde_ciborium() {
+    use multi_sig::AttrId;
+
+    let mut vec = Vec::new();
+    ciborium::into_writer(&AttrId::Depth, &mut vec).unwrap();
+    assert_eq!(vec, [0x0b]);
+    let id: AttrId = ciborium::from_reader(vec.as_slice()).unwrap();
+    assert!(id == AttrId::Depth);
+}
+
+/// a cbor integer above the attr-id space is a serde error, not a panic
+///
+/// The integer 267 truncates onto the code of `AttrId::Depth`, so a
+/// narrowing that loses the high bits would decode it, and only the
+/// checked `u8::try_from` rejects it
+#[test]
+fn test_attrid_serde_ciborium_rejects_code_above_255() {
+    use multi_sig::AttrId;
+
+    // the cbor integer 267: the major type 0 header with the two-byte body
+    let raw = [0x19, 0x01, 0x0b];
+    let decoded: Result<AttrId, _> = ciborium::from_reader(raw.as_slice());
+    assert!(decoded.is_err());
+}
