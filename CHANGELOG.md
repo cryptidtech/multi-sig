@@ -7,9 +7,20 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [5.0.1] - 2026-12-28
+
 ### Fixed
 
-- `AttrId`'s `Deserialize` impl always called `deserialize_any`, which non-self-describing formats such as `postcard` reject. It now branches on `is_human_readable()` the same way its `Serialize` impl already did, calling `deserialize_str` for human-readable formats and `deserialize_u8` otherwise, and its visitor gained a `visit_u64` that narrows to `u8` for formats that widen small integers.
+- `AttrId`'s `Deserialize` impl always called `deserialize_any`, which non-self-describing formats such as `postcard` reject. It now branches on `is_human_readable()` the same way its `Serialize` impl already did, calling `deserialize_str` for human-readable formats and `deserialize_u8` otherwise, and its visitor gained a `visit_u64` that narrows to `u8` for formats that widen small integers. The narrow is a checked `u8::try_from`, so a widened value above 255 rejects with a serde error instead of truncating onto a lower attr code; the unknown-name-string case keeps its existing error; and the wire form does not change. Round-trip tests pin the fix: postcard over a bare `AttrId`, over a `Multisig` with payload attributes, and over an unknown attr code, ciborium over the widened integer (the integer 267 carries the high bits of the `Depth` code and rejects through the checked narrow), and serde_json over a bare `AttrId`.
+
+### Dependencies
+
+- The `toml` dev-dependency moves from `0.9.12+spec-1.1.0` to `1.2.3+spec-1.1.0`.
+
+### CI
+
+- The `dtolnay/rust-toolchain` GitHub Action pin updates to `e3de266d830a87de7ef0d2a8fd0427848d6e58f1`.
+- The `actions/checkout` GitHub Action moves from `4.4.0` to `7.0.1`.
 
 ## [5.0.0] - 2026-12-25
 
@@ -138,6 +149,13 @@ gitignore drops its `Cargo.lock` line.
 
 - The crate no longer builds with `--all-features`. The MSRV check, lint, build, and test steps run once per valid feature set: the multiformats build (the default), the vbare build, and both forms without serde. The macOS build job covers aarch64-apple-darwin and x86_64-apple-darwin on the self-hosted macOS runner pool.
 
+## [3.0.0] - 2026-10-29
+
+### Changed
+
+- BREAKING. The `multi-codec` dependency moves from 1.6 to 2, and the `multi-util` dependency moves from 1.2 to 2.
+- Version bumped from `2.0.0` to `3.0.0` (major: the crate consumes the two family majors). No other change ships in the release.
+
 ## [2.0.0] - 2026-10-14
 
 ### Added
@@ -219,6 +237,13 @@ gitignore drops its `Cargo.lock` line.
 ### Fixed
 
 - Removed the duplicate `SlhDsaSha2192FMsig` row from both `SIG_CODECS` variants (the codec was listed twice in each list).
+
+## [1.3.1] - 2026-09-02
+
+### Changed
+
+- Removed the local-path `[patch.crates-io]` of `multi-codec`: the patch carried the unpublished `multi-codec` 1.3.0 from the `../multi-codec` workspace path until its crates.io release, and the dependency now reads the published release. No source change ships in the release.
+- Version bumped from `1.3.0` to `1.3.1` (patch: the dependency patch removal).
 
 ## [1.3.0] - 2026-09-01
 
