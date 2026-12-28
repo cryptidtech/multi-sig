@@ -262,3 +262,43 @@ fn test_threshold_metadata_serde_json() {
     let meta2: ThresholdMetadata = from_str(&s).unwrap();
     assert_eq!(meta1, meta2);
 }
+
+/// `AttrId` round-trips through postcard: the non-readable serialize
+/// carries the attr code as a plain `u8`, and the deserialize reads the
+/// same wire back. `postcard` rejects `deserialize_any`, so before the
+/// dispatch fix this decode failed outright
+#[test]
+fn test_attrid_serde_postcard() {
+    use multi_sig::AttrId;
+
+    let v = to_stdvec(&AttrId::Depth).unwrap();
+    assert_eq!(v, [AttrId::Depth.code()]);
+    let id: AttrId = from_bytes(&v).unwrap();
+    assert!(id == AttrId::Depth);
+}
+
+/// a `Multisig` carrying payload attributes round-trips through postcard,
+/// so the fix does not move the wire form of the crate
+#[test]
+fn test_multisig_with_attributes_serde_postcard() {
+    let mut ms1 = Builder::new(Codec::Eddsa)
+        .with_signature_bytes(&[0u8; 64])
+        .try_build()
+        .unwrap();
+    ms1.attributes
+        .insert(multi_sig::AttrId::ThresholdDisclosure, vec![0x01]);
+    ms1.attributes
+        .insert(multi_sig::AttrId::EncryptedThresholdMeta, vec![0xde, 0xad]);
+
+    let v = to_stdvec(&ms1).unwrap();
+    let ms2: Multisig = from_bytes(&v).unwrap();
+    assert_eq!(ms1, ms2);
+}
+
+/// an attr code above the attr-id space is a serde error, not a panic
+#[test]
+fn test_attrid_serde_postcard_rejects_unknown_code() {
+    use multi_sig::AttrId;
+
+    assert!(from_bytes::<AttrId>(&[0xff]).is_err());
+}

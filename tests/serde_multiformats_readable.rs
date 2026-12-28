@@ -504,3 +504,14 @@ fn test_human_readable_serialize_rejects_a_message_above_the_cap() {
         "the serialize above the message cap errors: {rendered:?}"
     );
 }
+
+/// `AttrId` round-trips through serde_json: the readable serialize and the
+/// deserialize carry the attr name both ways
+#[test]
+fn test_attrid_serde_json() {
+    use multi_sig::AttrId;
+
+    let s = to_string(&AttrId::Depth).unwrap();
+    assert_eq!(s, "\"depth\"");
+    assert!(from_str::<AttrId>(&s).unwrap() == AttrId::Depth);
+}
