@@ -102,7 +102,7 @@ blsful = { version = "4.1.0", default-features = false, features = ["blst"], opt
 ciborium = "0.2"
 criterion = { version = "0.8", features = ["html_reports"] }
 hex = "0.4"
-postcard = { version = "1", features = ["use-std"] }
+postcard = { version = "1", default-features = false, features = ["use-std"] }
 proptest = "1.11"
 rand = "0.10"
 serde_bare = "0.5"
