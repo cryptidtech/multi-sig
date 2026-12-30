@@ -70,3 +70,12 @@ The crate carries no signature length check and no canonical-form check: the sig
 ## Reporting Vulnerabilities
 
 Report security issues via the project GitHub issue tracker or privately to the maintainers.
+
+## CI Trust Model
+
+The CI runs on self-hosted runners. Those runners execute code from
+branches of this same repository, so a pushed branch builds on them
+with repository-scoped permissions. The `if:` guards exclude forked
+pull requests: a fork pull request never runs on the self-hosted pool.
+The maintainers accept the remaining same-repository trust risk
+(this records the accepted risk of audit finding XC-11).
