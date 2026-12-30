@@ -7,6 +7,36 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-30
+
+### Security
+
+- MS-12: `generate_meta_key` returns `Result<Zeroizing<Vec<u8>>, Error>`
+  instead of `Zeroizing<Vec<u8>>`; a failing RNG fill no longer panics
+  and becomes `SharesError::MetaEncryption`, reported the same way
+  `encrypt_threshold_meta` reports its own fill failure. The fill step
+  lives in a private helper that takes the fill function as a
+  parameter, and a test drives that helper with a failing fill. The
+  `# Panics` doc section becomes `# Errors`, and the returned
+  `Zeroizing` keeps its wipe-on-drop guarantee.
+- X4: the CI toolchains are pinned explicitly. The MSRV job states
+  `toolchain: 1.99.1` on the action snapshot, runs `cargo +1.99.1
+  check`, and prints `rustc +1.99.1 --version`; the fuzz job states
+  `toolchain: nightly`.
+- XC-16: the audit workflow adds the license gate, running `cargo deny
+  check advisories bans licenses sources` on the weekly cron; the
+  `[licenses]` block allows the BSD-2-Clause carriers of the zerocopy
+  tree.
+- XC-15: unsafe code stays denied by the manifest lints, and the
+  default build (without the `vbare` feature) forbids it at the crate
+  root; the `vbare` build keeps its scoped generated-code allowance.
+- XC-17: the postcard dev-dependency sets `default-features = false`,
+  which drops heapless 0.7.17 and the unmaintained atomic-polyfill and
+  their dependency chain from the lock.
+- XC-11: SECURITY.md documents the CI trust model: the self-hosted
+  runners execute code from branches of this repository, forked pull
+  requests do not run, and the maintainers accept this risk.
+
 ## [5.0.1] - 2026-12-28
 
 ### Fixed
