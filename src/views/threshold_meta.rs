@@ -374,14 +374,30 @@ pub fn decrypt_threshold_meta(
 
 /// Generate a random 32-byte ChaCha20-Poly1305 key.
 ///
-/// # Panics
+/// The key material is returned as [`Zeroizing`], which wipes the buffer
+/// on drop, so the key bytes do not live on after use.
 ///
-/// Panics when the random source fails (`getrandom::fill`).
+/// # Errors
+///
+/// Returns `SharesError::MetaEncryption` when the random source fails,
+/// the same mapping [`encrypt_threshold_meta`] applies to its nonce fill.
 #[cfg(feature = "chacha20")]
-pub fn generate_meta_key() -> Zeroizing<Vec<u8>> {
+pub fn generate_meta_key() -> Result<Zeroizing<Vec<u8>>, Error> {
+    generate_meta_key_with(getrandom::fill)
+}
+
+/// `generate_meta_key` with the fill step injectable: `fill` writes the
+/// 32-octet buffer and fails with the random-source error, which maps to
+/// `SharesError::MetaEncryption` exactly as the nonce fill inside
+/// [`encrypt_threshold_meta`] does.
+#[cfg(feature = "chacha20")]
+fn generate_meta_key_with(
+    fill: impl FnOnce(&mut [u8]) -> Result<(), getrandom::Error>,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
     let mut key = Zeroizing::new(vec![0u8; 32]);
-    getrandom::fill(key.as_mut_slice()).expect("getrandom failure during meta key generation");
-    key
+    fill(key.as_mut_slice())
+        .map_err(|e| Error::Shares(SharesError::MetaEncryption(format!("RNG failure: {e}"))))?;
+    Ok(key)
 }
 
 /// Fallback without the `chacha20` feature: no AEAD is compiled in, so the
@@ -690,7 +706,7 @@ mod tests {
     #[cfg(feature = "chacha20")]
     #[test]
     fn test_meta_decryption_binds_the_container_context() {
-        let key = generate_meta_key();
+        let key = generate_meta_key().expect("the working random source of the test");
         let mut attributes = BTreeMap::new();
         stamp_disclosure_attrs(
             &mut attributes,
@@ -765,7 +781,7 @@ mod tests {
     #[cfg(feature = "chacha20")]
     #[test]
     fn test_partial_disclosure_round_trip() {
-        let key = generate_meta_key();
+        let key = generate_meta_key().expect("the working random source of the test");
         let mut attributes = BTreeMap::new();
         stamp_disclosure_attrs(
             &mut attributes,
@@ -822,5 +838,37 @@ mod tests {
                 "{mode}"
             );
         }
+    }
+
+    // MS-12
+
+    /// `generate_meta_key` maps a failing random source to
+    /// `SharesError::MetaEncryption` instead of panicking
+    #[cfg(feature = "chacha20")]
+    #[test]
+    fn test_meta_key_generation_maps_rng_failure_to_error() {
+        let err = generate_meta_key_with(|_| Err(getrandom::Error::new_custom(42)))
+            .expect_err("the failing fill function must map to an error");
+        assert!(
+            matches!(
+                err,
+                Error::Shares(SharesError::MetaEncryption(ref msg)) if msg.contains("RNG failure")
+            ),
+            "the RNG failure must map to SharesError::MetaEncryption, got {err:?}"
+        );
+    }
+
+    /// `generate_meta_key` returns the documented 32 octets as
+    /// `Zeroizing<Vec<u8>>`, which wipes the buffer on drop
+    #[cfg(feature = "chacha20")]
+    #[test]
+    fn test_meta_key_length_and_wipe_type() {
+        let key = match generate_meta_key() {
+            Ok(key) => key,
+            Err(err) => panic!("the meta key generation failed: {err:?}"),
+        };
+        assert_eq!(key.len(), 32, "the documented output length");
+        let wiped: Zeroizing<Vec<u8>> = key;
+        assert_eq!(wiped.as_slice().len(), 32);
     }
 }
