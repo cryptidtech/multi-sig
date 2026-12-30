@@ -86,8 +86,11 @@
 //! `multisig_v1` and friends) keep `#[allow(missing_docs, unsafe_code,
 //! clippy::all, clippy::pedantic, clippy::nursery)]`: they carry no item
 //! documents, clippy flags parts of them, and the `Wire` impls of the
-//! `vbare` runtime are unsafe. The allow list is scoped to that one module,
-//! and the hand-written code of the crate keeps `unsafe_code` denied.
+//! `vbare` runtime are unsafe. The allow list is scoped to that one
+//! module: the crate root additionally carries
+//! `#![cfg_attr(not(feature = "vbare"), forbid(unsafe_code))]`, so the
+//! default build forbids unsafe code outright, and the `vbare` build
+//! keeps `unsafe_code` denied everywhere outside that allowance.
 //!
 
 //! ### Creating Views
@@ -146,6 +149,13 @@
 //! Most types are `Send + Sync`. A [`ViewBuilder`] is `Send + Sync` when its
 //! registered factories are. The returned view trait objects carry no
 //! `Send`/`Sync` supertrait.
+
+// The `vbare` runtime needs the `unsafe impl` of the `Wire` trait in the
+// generated schema modules, so a full `forbid` cannot compile on that
+// feature. The default build forbids unsafe code outright; the `vbare`
+// build keeps the manifest `deny` and its one generated allowance at
+// `serde::vbare::generated`.
+#![cfg_attr(not(feature = "vbare"), forbid(unsafe_code))]
 
 /// Errors produced by this library
 pub mod error;

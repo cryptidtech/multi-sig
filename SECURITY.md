@@ -60,7 +60,7 @@ The crate carries no signature length check and no canonical-form check: the sig
 
 ## Memory Safety
 
-- No unsafe code in the hand-written code. `unsafe_code = "deny"` in the `[lints.rust]` table of `Cargo.toml` enforces it at compile time for every target. The one deviation is documented in the crate: the `generated` VBARE schema module under `serde::vbare` carries a scoped allow list (missing docs, unsafe code, the clippy lints), because the build script writes it with no item documents, the generated code trips parts of clippy, and the sealed framing of the `vbare` runtime reaches unsafe code behind it. Hand-written modules carry no allow list, and the deny stays on the crate.
+- Unsafe code is denied and, on the default build, forbidden. The manifest sets `unsafe_code = "deny"` in the `[lints.rust]` table of `Cargo.toml`, and without the `vbare` feature the crate root additionally uses `#![forbid(unsafe_code)]`. The one deviation is the `generated` VBARE schema module under `serde::vbare`, which carries a scoped allow list (missing docs, unsafe code, the clippy lints): the build script writes it with no item documents, the generated code trips parts of clippy, and the sealed framing of the `vbare` runtime reaches unsafe code behind it. The `vbare` build keeps the manifest `deny` and the allowance scoped to that module; hand-written modules carry no allowance.
 - Input validation. All decode paths validate lengths, attribute counts, codec identifiers, and cipher nonces, and reject trailing bytes.
 
 ## Fuzzing
