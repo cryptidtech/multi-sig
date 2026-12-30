@@ -461,7 +461,7 @@ There are three ways to produce shares in a given disclosure mode:
 ```rust
 use multi_key::{Builder, ThresholdDisclosure, ViewBuilder};
 
-let meta_key = multi_key::generate_meta_key();
+let meta_key = multi_key::generate_meta_key()?;
 let meta_mk = Builder::new(Codec::Chacha20Poly1305)
     .with_key_bytes(&meta_key.as_slice())
     .try_build()?;
